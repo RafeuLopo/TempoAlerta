@@ -1,0 +1,38 @@
+"""Interface de linha de comando: `python -m tempo_alerta <etapa>`."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+
+from tempo_alerta import bronze
+
+
+def data_dir() -> Path:
+    """Diretório de dados; sobrescrevível pela variável `TEMPO_ALERTA_DATA`."""
+    padrao = Path(__file__).resolve().parents[2] / "data"
+    return Path(os.environ.get("TEMPO_ALERTA_DATA", padrao))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="tempo-alerta")
+    etapas = parser.add_subparsers(dest="etapa", required=True)
+
+    b = etapas.add_parser("bronze", help="raw -> bronze (interrupções da ANEEL)")
+    b.add_argument("--anos", type=int, nargs="*", help="restringe aos anos informados")
+
+    args = parser.parse_args(argv)
+    base = data_dir()
+    if args.etapa == "bronze":
+        resultados = bronze.run(
+            base / "raw" / "aneel" / "interrupcoes",
+            base / "bronze" / "interrupcoes",
+            args.anos,
+        )
+        for r in resultados:
+            print(
+                f"{r['ano']}: entrada={r['linhas_entrada']} saida={r['linhas_saida']} "
+                f"duplicadas={r['duplicadas_removidas']} inicio_nulo={r['inicio_nulo']}"
+            )
+    return 0
