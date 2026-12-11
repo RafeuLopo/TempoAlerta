@@ -8,6 +8,14 @@ __pycache__/
 
 # Dados e artefatos de modelo (reproduzíveis pelo pipeline)
 data/raw/
-data/interim/
-data/processed/
+data/bronze/
+data/silver/
+data/gold/
+data/ref/
 models/*.joblib
+
+# Material de contexto
+*.pptx
+
+# Notas de trabalho internas
+internal/
