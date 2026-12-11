@@ -80,19 +80,30 @@ def _combine(arr) -> pa.Array:
     return arr.combine_chunks() if isinstance(arr, pa.ChunkedArray) else arr
 
 
-def split_fato_gerador(arr: pa.ChunkedArray | pa.Array) -> list[pa.Array]:
-    """Divide `ORIGEM;TIPO;CAUSA;DETALHE` nas quatro colunas do schema novo.
+_SEPARADOR_FATO_GERADOR = re.compile(r"\s*;\s*|\s+-\s+")
 
-    Valores que não têm exatamente quatro partes geram nulos nas quatro.
+
+def _partes_fato_gerador(valor: str | None) -> list[str | None]:
+    """Quatro níveis de um fato gerador, ou nulos se o formato não for reconhecido.
+
+    Aceita `A;B;C;D` (arquivos mais recentes) e `A - B - C - D` (arquivos
+    antigos). Valores com três partes têm o detalhe ausente.
     """
+    if valor is None:
+        return [None] * 4
+    partes = _SEPARADOR_FATO_GERADOR.split(valor)
+    if len(partes) == 3:
+        partes.append("")
+    if len(partes) != 4:
+        return [None] * 4
+    return [_fold_value(p) for p in partes]
+
+
+def split_fato_gerador(arr: pa.ChunkedArray | pa.Array) -> list[pa.Array]:
+    """Divide o fato gerador antigo nas quatro colunas do schema novo."""
     arr = _combine(arr)
     unicos = pc.unique(arr)
-    partes_por_valor: list[list[str | None]] = []
-    for valor in unicos.to_pylist():
-        partes = valor.split(";") if valor is not None else []
-        if len(partes) != 4:
-            partes = [None] * 4
-        partes_por_valor.append([_fold_value(p) for p in partes])
+    partes_por_valor = [_partes_fato_gerador(v) for v in unicos.to_pylist()]
     posicoes = pc.index_in(arr, value_set=unicos)
     colunas = []
     for i in range(4):

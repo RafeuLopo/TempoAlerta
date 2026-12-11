@@ -6,7 +6,7 @@ import argparse
 import os
 from pathlib import Path
 
-from tempo_alerta import bronze
+from tempo_alerta import bronze, silver
 
 
 def data_dir() -> Path:
@@ -22,6 +22,9 @@ def main(argv: list[str] | None = None) -> int:
     b = etapas.add_parser("bronze", help="raw -> bronze (interrupções da ANEEL)")
     b.add_argument("--anos", type=int, nargs="*", help="restringe aos anos informados")
 
+    sv = etapas.add_parser("silver", help="bronze -> silver (eventos de uma distribuidora)")
+    sv.add_argument("--agente", default="ELETROPAULO", help="SigAgente da distribuidora")
+
     args = parser.parse_args(argv)
     base = data_dir()
     if args.etapa == "bronze":
@@ -35,4 +38,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{r['ano']}: entrada={r['linhas_entrada']} saida={r['linhas_saida']} "
                 f"duplicadas={r['duplicadas_removidas']} inicio_nulo={r['inicio_nulo']}"
             )
+    elif args.etapa == "silver":
+        resumo = silver.build_eventos(base / "bronze" / "interrupcoes", base / "silver", args.agente)
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     return 0

@@ -154,3 +154,24 @@ def test_ano_do_arquivo_vem_do_nome():
     from pathlib import Path
 
     assert bronze.ano_do_arquivo(Path("interrupcoes-energia-eletrica-2019.parquet")) == 2019
+
+
+def test_fato_gerador_com_separador_hifen():
+    tabela = tabela_antiga(
+        DscFatoGeradorInterrupcao=[
+            "Interna - Nao Programada - Meio ambiente - Arvore ou Vegetacao",
+            "Interna - Nao Programada - Nao classificada",
+        ]
+    )
+    t = bronze.harmonize(tabela, 2018).to_pylist()
+    assert t[0]["DscFatoGeradorCausa"] == "MEIO AMBIENTE"
+    assert t[0]["DscFatoGeradorDetalhe"] == "ARVORE OU VEGETACAO"
+    assert t[1]["DscFatoGeradorCausa"] == "NAO CLASSIFICADA"
+    assert t[1]["DscFatoGeradorDetalhe"] == bronze.SEM_DETALHAMENTO
+
+
+def test_fato_gerador_nao_reconhecido_gera_nulos():
+    tabela = tabela_antiga(DscFatoGeradorInterrupcao=["texto livre", None])
+    t = bronze.harmonize(tabela, 2018).to_pylist()
+    assert t[0]["DscFatoGeradorOrigem"] is None
+    assert t[1]["DscFatoGeradorOrigem"] is None
