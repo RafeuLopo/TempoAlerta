@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+
+# Dados e artefatos de modelo (reproduzíveis pelo pipeline)
+data/raw/
+data/interim/
+data/processed/
+models/*.joblib
