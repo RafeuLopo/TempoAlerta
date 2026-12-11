@@ -1,27 +1,72 @@
 # Tempo & Alerta
 
-Previsão de risco de interrupções no fornecimento de energia elétrica na cidade de São Paulo a partir de condições meteorológicas.
+Previsão de risco de interrupções no fornecimento de energia elétrica na região metropolitana de São Paulo a partir de condições meteorológicas. O recorte do piloto é a área da distribuidora Eletropaulo (Enel SP), com 143 conjuntos de unidades consumidoras em 24 municípios.
 
-A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está preservada em [`legacy/`](legacy/) e na tag `v1.0-legacy`.
+A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está em [`legacy/`](legacy/) e na tag `v1.0-legacy`.
 
-## Stack
+## Dados
 
-- **Dados:** Parquet local, consultado com DuckDB e Polars
-- **Meteorologia:** reanálise ERA5 (grade cobrindo todos os distritos)
-- **Interrupções:** dados abertos da ANEEL
-- **Modelo:** LightGBM com validação temporal
-- **Serviço:** FastAPI e app Streamlit
+| Fonte | Uso | Licença ou condição |
+|---|---|---|
+| ANEEL, interrupções de energia elétrica (2017 a 2026) | registros de interrupção de todas as distribuidoras | ODbL |
+| ANEEL, geodatabase da Enel SP (camada `CONJ`) | polígonos dos conjuntos | dados abertos |
+| IBGE, CNEFE 2022, malha de setores e agregados do Censo 2022 | endereços, população e domicílios | dados abertos |
+| Open-Meteo, ECMWF IFS 9 km | clima histórico e previsão | CC BY 4.0; uso gratuito apenas não comercial |
 
-## Estrutura
+## Camadas
 
 ```
-src/tempo_alerta/   código do pacote
-data/               raw, interim e processed (ignorados pelo git)
-notebooks/          análise exploratória
-tests/              testes
-legacy/             versão 1
+data/
+  raw/      arquivos como baixados; cobertura nacional
+  bronze/   schema único e tipos corretos; cobertura nacional
+  silver/   recorte por distribuidora; entidades limpas e neutras
+  gold/     analytics (fatos e dimensões), ml (features e rótulos), serving (arquivos do site)
 ```
 
-## Status
+- **bronze:** converte os arquivos anuais da ANEEL (18 colunas até 2025 e 26 em 2026) para um schema único, normaliza o texto, divide o fato gerador em origem, tipo, causa e detalhe e remove linhas idênticas.
+- **silver:** filtra a distribuidora e acrescenta identificadores, duração, consumidores-hora, hora de início e grupo de causa. Não agrega nem define alvo.
+- **gold:** uma pasta por consumidor dos dados. `analytics` guarda o esquema em estrela e os agregados; `ml` guarda features e rótulos em tabelas separadas, com o alvo definido por configuração; `serving` guarda os arquivos lidos pelo site.
 
-Em reconstrução. Etapas: ingestão, tabela hora × distrito, modelo, API, app.
+A unidade espacial dos rótulos é o conjunto de unidades consumidoras. Hexágonos H3 (resolução 8) servem de chave comum para integrar endereços do CNEFE, população do Censo e os polígonos dos conjuntos.
+
+## Uso
+
+Requer Python 3.11 ou superior.
+
+```
+pip install -e ".[dev]"
+python -m pytest
+
+python -m tempo_alerta bronze
+python -m tempo_alerta silver --agente ELETROPAULO
+```
+
+Os arquivos de `data/raw/` ainda são baixados manualmente. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
+
+## Roteiro
+
+| Etapa | Estado |
+|---|---|
+| Estrutura do repositório e versão 1 em `legacy/` | concluída |
+| Dados brutos da ANEEL e do IBGE | concluída (download manual) |
+| Camada `bronze` das interrupções | concluída |
+| `silver/eventos` | concluída |
+| `silver`: conjuntos, endereços, hexágonos e `conjunto_hex` | em andamento |
+| Clima histórico do Open-Meteo e feriados | a fazer |
+| `silver`: `clima` e `calendario` | a fazer |
+| Comando de download dos dados brutos | a fazer |
+| `gold/analytics` e catálogo DuckDB | a fazer |
+| Análise exploratória | a fazer |
+| `gold/ml`: features, rótulos, baseline e LightGBM | a fazer |
+| Previsão de até 72 h e `gold/serving` | a fazer |
+| Site com mapa por hora, dashboard e cenário hipotético | a fazer |
+| API FastAPI opcional | a fazer |
+| Execução agendada a cada 6 h, configurável e desativável | a fazer |
+| Resultados no README e release da versão 2 | a fazer |
+
+## Modelagem prevista
+
+- Alvos candidatos: registros, ocorrências, consumidores afetados e consumidores-hora, por grupo de causa.
+- Treino a partir de 2020; os conjuntos de 2018 e 2019 usam códigos que não existem no geodatabase atual.
+- Validação em janela deslizante contra uma linha de base de climatologia.
+- Horizonte máximo de 72 horas, com o instante de emissão registrado em cada previsão.
