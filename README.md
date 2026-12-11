@@ -13,6 +13,22 @@ A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está em [`l
 | IBGE, CNEFE 2022, malha de setores e agregados do Censo 2022 | endereços, população e domicílios | dados abertos |
 | Open-Meteo, ECMWF IFS 9 km | clima histórico e previsão | CC BY 4.0; uso gratuito apenas não comercial |
 
+### Download manual
+
+Cada arquivo vai para o caminho indicado, relativo a `data/raw/`:
+
+| Fonte | Endereço | Destino |
+|---|---|---|
+| Interrupções (um Parquet por ano) | [dadosabertos.aneel.gov.br](https://dadosabertos.aneel.gov.br/dataset/interrupcoes-de-energia-eletrica-nas-redes-de-distribuicao) | `aneel/interrupcoes/interrupcoes-energia-eletrica-AAAA.parquet` |
+| Dicionários de dados | mesma página | `aneel/dicionarios/` |
+| Geodatabase da Enel SP, 31/12/2025 | [dadosabertos-aneel.opendata.arcgis.com](https://dadosabertos-aneel.opendata.arcgis.com/), item `Enel_SP_390_2025-12-31_V11` | `aneel/bdgd/Enel_SP_390_2025-12-31_V11.gdb.zip` |
+| CNEFE 2022, um arquivo por município | [ftp.ibge.gov.br](https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/Censo_Demografico_2022/Arquivos_CNEFE/CSV/Municipio/35_SP/) | `ibge/cnefe/` |
+| Malha de setores, SP | [geoftp.ibge.gov.br](https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/setores/gpkg/UF/SP/) | `ibge/setores/SP_setores_CD2022.gpkg` |
+| Agregados do Censo por setor | [ftp.ibge.gov.br](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/Agregados_por_Setor_csv/) | `ibge/agregados/` |
+| Clima e previsão | [open-meteo.com](https://open-meteo.com/en/docs/historical-forecast-api) | obtido pela API, sem arquivo manual |
+
+Os municípios do CNEFE são os 24 atendidos pela Eletropaulo, listados na coluna `CodMunicipioIBGE` das interrupções de 2026.
+
 ## Camadas
 
 ```
@@ -41,7 +57,7 @@ python -m tempo_alerta bronze
 python -m tempo_alerta silver --agente ELETROPAULO
 ```
 
-Os arquivos de `data/raw/` ainda são baixados manualmente. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
+Os arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de download manual acima. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
 
 ## Roteiro
 
