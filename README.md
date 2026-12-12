@@ -97,6 +97,7 @@ Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a ta
 | `silver/calendario` (feriados nacionais, estaduais e da capital) | concluída |
 | `gold/analytics` e catálogo DuckDB | concluída |
 | [Análise exploratória](notebooks/01_analise_exploratoria.ipynb) | concluída |
+| [Comparação das rajadas previstas com medições](notebooks/02_rajadas_modelos_observacoes.ipynb) | concluída |
 | `gold/ml`: features, rótulos, baseline e LightGBM | a fazer |
 | Previsão de até 72 h e `gold/serving` | a fazer |
 | Site com mapa por hora, dashboard e cenário hipotético | a fazer |
