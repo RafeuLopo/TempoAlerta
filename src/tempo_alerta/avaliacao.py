@@ -15,6 +15,11 @@ observado e o previsto nos últimos `MESES_NIVEL` meses do treino, o que acompan
 da frequência de interrupções ao longo dos anos. O fator não usa o ano de teste e é gravado em
 `fator_nivel`; `total_sem_ajuste` é a razão entre previsto e observado antes dele.
 
+As mesmas previsões também são avaliadas em janelas de `JANELAS_H` horas, somando observado e
+previsto por conjunto e janela (`janelas.parquet`). `taxa_base` é a fração de janelas com
+ocorrência; como ela cresce com a janela, o PR-AUC de janelas diferentes não é comparável
+direto.
+
 A saída fica em `gold/ml/avaliacao`: `metricas.parquet` (uma linha por alvo, dobra e
 estimador), `dias.parquet` (soma diária observada e prevista) e `calibracao.parquet`
 (observado e previsto por faixa de risco). As três são regravadas ao fim de cada dobra, e as
@@ -57,6 +62,7 @@ PARAMETROS = {
 }
 RODADAS = 600
 MESES_NIVEL = 12
+JANELAS_H = (1, 3, 6, 24)
 FAIXAS_RISCO = (0.0, 0.5, 0.8, 0.9, 0.95, 0.99, 0.999, 1.0)
 
 
@@ -81,6 +87,16 @@ def fator_nivel(y: np.ndarray, previsto: np.ndarray) -> float:
     if y.sum() == 0 or previsto.sum() == 0:
         return 1.0
     return float(y.sum() / previsto.sum())
+
+
+def somar_janelas(
+    conjunto: np.ndarray, hora: np.ndarray, horas: int, *valores: np.ndarray
+) -> list[np.ndarray]:
+    """Soma cada vetor por conjunto e janela de `horas`, com janelas alinhadas à meia-noite."""
+    janela = hora.astype("datetime64[h]").astype(np.int64) // horas
+    chave = conjunto.astype(np.int64) * (janela.max() + 1) + janela
+    _, indice = np.unique(chave, return_inverse=True)
+    return [np.bincount(indice, weights=v) for v in valores]
 
 
 def climatologia(
@@ -167,7 +183,7 @@ def avaliar(
     }
     conjuntos_de_features = {k: v for k, v in conjuntos_de_features.items() if k in estimadores}
     params = {**PARAMETROS, **(parametros or {})}
-    linhas_metricas, linhas_dias, linhas_calibracao = [], [], []
+    linhas_metricas, linhas_dias, linhas_calibracao, linhas_janelas = [], [], [], []
     salvar_modelos = saida is None
     saida = saida or ml_dir / "avaliacao" / alvo
     saida.mkdir(parents=True, exist_ok=True)
@@ -219,6 +235,23 @@ def avaliar(
                 }
             )
             barra.write(formatar(linhas_metricas[-1]))
+            for horas in JANELAS_H:
+                obs_j, prev_j = somar_janelas(conjunto[teste], hora[teste], horas, y_teste, previsto)
+                m_j = metricas(obs_j, prev_j)
+                linhas_janelas.append(
+                    {
+                        "alvo": alvo,
+                        "ano_teste": ano_teste,
+                        "estimador": estimador,
+                        "janela_h": horas,
+                        "taxa_base": float((obs_j > 0).mean()),
+                        "pr_auc": m_j["pr_auc"],
+                        "captura_5pct": m_j["captura_5pct"],
+                        "acerto_no_topo_5pct": float(
+                            (obs_j[np.argsort(prev_j)[-max(1, len(obs_j) // 20):]] > 0).mean()
+                        ),
+                    }
+                )
             linhas_dias += [
                 {"alvo": alvo, "estimador": estimador, "data": d, "observado": o, "previsto": p}
                 for d, o, p in zip(dias_unicos.tolist(), observado_dia.tolist(), previsto_dia.tolist())
@@ -245,6 +278,7 @@ def avaliar(
             ("metricas", linhas_metricas),
             ("dias", linhas_dias),
             ("calibracao", linhas_calibracao),
+            ("janelas", linhas_janelas),
         ):
             pq.write_table(pa.Table.from_pylist(linhas), saida / f"{nome}.parquet")
     barra.close()

@@ -138,3 +138,11 @@ def test_avaliar_reconhece_o_sinal_do_clima(tmp_path):
 def test_fator_nivel():
     assert avaliacao.fator_nivel(np.array([2.0, 4.0]), np.array([1.0, 2.0])) == 2.0
     assert avaliacao.fator_nivel(np.array([0.0]), np.array([0.5])) == 1.0
+
+
+def test_somar_janelas_separa_conjuntos_e_alinha_a_meia_noite():
+    hora = np.array(["2024-01-01T02", "2024-01-01T03", "2024-01-01T02"], dtype="datetime64[us]")
+    (soma,) = avaliacao.somar_janelas(np.array([0, 0, 1]), hora, 3, np.array([1.0, 2.0, 4.0]))
+    assert soma.tolist() == [1.0, 2.0, 4.0]
+    (soma,) = avaliacao.somar_janelas(np.array([0, 0, 1]), hora, 6, np.array([1.0, 2.0, 4.0]))
+    assert soma.tolist() == [3.0, 4.0]
