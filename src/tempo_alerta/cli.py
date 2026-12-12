@@ -20,6 +20,7 @@ from tempo_alerta import (
     silver,
     silver_clima,
     silver_geo,
+    silver_rede,
 )
 
 
@@ -69,6 +70,9 @@ def main(argv: list[str] | None = None) -> int:
 
     av = etapas.add_parser("avaliar", help="treina e avalia em janelas deslizantes anuais")
     av.add_argument("--alvo", default="ocorrencias_vv", help="coluna de gold/ml/rotulos")
+
+    rd = etapas.add_parser("silver-rede", help="geodatabases -> características da rede por conjunto")
+    rd.add_argument("--anos", type=int, nargs="*", help="restringe às versões dos anos informados")
 
     args = parser.parse_args(argv)
     base = data_dir()
@@ -120,6 +124,8 @@ def main(argv: list[str] | None = None) -> int:
         raw = base / "raw" / "openmeteo" / args.modelo
         resumo = silver_clima.build_clima(raw, base / "silver", args.modelo)
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "silver-rede":
+        silver_rede.build_rede(base / "raw", base / "silver", args.anos)
     elif args.etapa == "gold-analytics":
         resumo = analytics.build_analytics(base / "silver", base / "gold")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))

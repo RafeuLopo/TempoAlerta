@@ -19,7 +19,15 @@ RODADAS = 300
 PARAMETROS = {"learning_rate": 0.04}
 
 
-def rodar(ml_dir: Path, nome: str, excluir: tuple[str, ...] = (), alvo: str = "ocorrencias_vv") -> list[dict]:
+def rodar(
+    ml_dir: Path,
+    nome: str,
+    excluir: tuple[str, ...] = (),
+    alvo: str = "ocorrencias_vv",
+    parametros: dict | None = None,
+    extras=None,
+    grupos: int | None = None,
+) -> list[dict]:
     """Executa um experimento e devolve as linhas do modelo com clima."""
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -30,7 +38,9 @@ def rodar(ml_dir: Path, nome: str, excluir: tuple[str, ...] = (), alvo: str = "o
         alvo,
         anos_teste=ANOS_SELECAO,
         rodadas=RODADAS,
-        parametros=PARAMETROS,
+        parametros={**PARAMETROS, **(parametros or {})},
+        extras=extras,
+        grupos=grupos,
         estimadores=("com_clima",),
         excluir=excluir,
         saida=pasta / nome,

@@ -69,6 +69,7 @@ python -m tempo_alerta silver --agente ELETROPAULO
 python -m tempo_alerta silver-geo
 python -m tempo_alerta silver-censo
 python -m tempo_alerta silver-calendario
+python -m tempo_alerta silver-rede
 
 python -m tempo_alerta clima-pontos
 python -m tempo_alerta clima-baixar
@@ -84,6 +85,8 @@ python -m tempo_alerta avaliar --alvo ocorrencias_vv
 `gold-analytics` requer o DuckDB (grupo `consulta`, incluído em `dev`). Ele gera `gold/analytics` (fato `fato_interrupcao`, dimensões `dim_conjunto`, `dim_causa` e `dim_tempo`, e os agregados `agg_conjunto_dia_causa` e `agg_mes_causa`) e o catálogo `data/gold/catalogo.duckdb`, com visões nos esquemas `silver` e `analytics`. Os horários das interrupções são locais e o clima é gravado em UTC; a visão `silver.clima_conjunto` entrega o clima de cada conjunto em hora local.
 
 `gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora. `avaliar` testa cada ano de 2023 a 2026 com um modelo treinado nos anos anteriores, compara com a média histórica e com um modelo sem clima, e grava métricas, somas diárias e calibração em `gold/ml/avaliacao`. Requer o grupo `ml`.
+
+`silver-rede` resume a rede elétrica de cada conjunto a partir dos geodatabases em `data/raw/aneel/bdgd/` e `bdgd/historico/`, uma versão por ano.
 
 `clima-baixar` consulta o Open-Meteo respeitando os limites do plano gratuito (600 chamadas por minuto, 5.000 por hora e 10.000 por dia); ao esgotar o orçamento diário ele para, e a execução seguinte retoma do ponto onde parou. `--simular` lista o que falta e o custo estimado, e `--limite N` restringe o número de requisições. `--modelo` aceita `ecmwf_ifs` (padrão), `gfs_seamless` e `icon_seamless`; os três dividem o mesmo orçamento diário. `clima-pontos --municipio 3550308` restringe aos conjuntos cujo município predominante é São Paulo.
 

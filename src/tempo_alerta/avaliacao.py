@@ -146,6 +146,8 @@ def avaliar(
     excluir: tuple[str, ...] = (),
     saida: Path | None = None,
     salvar_previsoes: bool = False,
+    extras=None,
+    grupos: int | None = None,
 ) -> list[dict]:
     """Roda as dobras para `alvo` e grava as tabelas em `saida` (padrão: `ml_dir/avaliacao/alvo`).
 
@@ -153,6 +155,11 @@ def avaliar(
     retira features pelo nome. Os modelos treinados só são salvos quando `saida` não é informada.
     Com `salvar_previsoes`, grava `previsto_<estimador>_<ano>.npy`, já com o ajuste de nível, na
     ordem das linhas do ano em `gold/ml/features`.
+
+    `extras` é uma tabela com `CodConjunto` e colunas numéricas, acrescentadas como features a
+    todas as horas do conjunto. Com `grupos`, os conjuntos são divididos nesse número de partes
+    e cada parte é prevista por um modelo treinado sem ela e sem a taxa histórica, o que mede a
+    previsão de conjuntos não vistos; a climatologia não é afetada.
     """
     import lightgbm as lgb
     import pyarrow as pa
@@ -172,10 +179,25 @@ def avaliar(
     dia = hora.astype("datetime64[D]")
     codigos, conjunto = np.unique(features["CodConjunto"].to_numpy(zero_copy_only=False), return_inverse=True)
     fora = {"CodConjunto", "Hora", *excluir}
-    nomes = [c for c in features.column_names if c not in fora] + ["taxa_historica"]
+    do_conjunto = [c for c in features.column_names if c not in fora]
+    nomes_extras = [] if extras is None else [c for c in extras.column_names if c != "CodConjunto"]
+    nomes = do_conjunto + nomes_extras + ["taxa_historica"]
     X = np.empty((len(y), len(nomes)), dtype=np.float32)
-    for i, nome in enumerate(nomes[:-1]):
+    for i, nome in enumerate(do_conjunto):
         X[:, i] = pc.cast(features[nome], pa.float32()).to_numpy(zero_copy_only=False)
+    if nomes_extras:
+        linha_do_conjunto = {c: i for i, c in enumerate(extras["CodConjunto"].to_pylist())}
+        sem_dado = [c for c in codigos.tolist() if c not in linha_do_conjunto]
+        if sem_dado:
+            raise ValueError(f"Conjuntos sem linha em extras: {sem_dado[:5]}")
+        posicao = np.array([linha_do_conjunto[c] for c in codigos.tolist()])[conjunto]
+        for i, nome in enumerate(nomes_extras, start=len(do_conjunto)):
+            coluna = pc.cast(extras[nome], pa.float32()).to_numpy(zero_copy_only=False)
+            X[:, i] = coluna[posicao]
+    parte = None
+    if grupos:
+        sorteio = np.random.default_rng(0).permutation(len(codigos)) % grupos
+        parte = sorteio[conjunto]
     mes = X[:, nomes.index("mes")]
     hora_do_dia = X[:, nomes.index("hora_do_dia")]
     del features, rotulos
@@ -185,13 +207,18 @@ def avaliar(
         "com_clima": list(range(len(nomes))),
     }
     conjuntos_de_features = {k: v for k, v in conjuntos_de_features.items() if k in estimadores}
+    if grupos:
+        taxa_idx = nomes.index("taxa_historica")
+        conjuntos_de_features = {
+            k: [i for i in v if i != taxa_idx] for k, v in conjuntos_de_features.items()
+        }
     params = {**PARAMETROS, **(parametros or {})}
     linhas_metricas, linhas_dias, linhas_calibracao, linhas_janelas = [], [], [], []
     salvar_modelos = saida is None
     saida = saida or ml_dir / "avaliacao" / alvo
     saida.mkdir(parents=True, exist_ok=True)
     dobras = [a for a in anos_teste if (ano < a).any() and (ano == a).any()]
-    barra = tqdm(total=len(dobras) * len(conjuntos_de_features) * rodadas, unit="rodada")
+    barra = tqdm(total=len(dobras) * len(conjuntos_de_features) * rodadas * (grupos or 1), unit="rodada")
 
     def avancar(_env) -> None:
         barra.update(1)
@@ -204,27 +231,40 @@ def avaliar(
         recentes = treino & (hora > fim_treino - np.timedelta64(round(MESES_NIVEL * 30.4375), "D"))
         fatores = {"climatologia": fator_nivel(y[recentes], prev_clim[recentes])}
         previsoes = {"climatologia": prev_clim[teste]}
+        ajustadas = {"climatologia": prev_clim[teste] * fatores["climatologia"]}
         for estimador, colunas in conjuntos_de_features.items():
-            dados = lgb.Dataset(
-                X[np.ix_(treino, colunas)],
-                label=y[treino],
-                feature_name=[nomes[i] for i in colunas],
-                free_raw_data=True,
-            )
-            barra.set_description(f"{ano_teste} {estimador}")
-            modelo = lgb.train(params, dados, num_boost_round=rodadas, callbacks=[avancar])
-            previsoes[estimador] = modelo.predict(X[np.ix_(teste, colunas)])
-            fatores[estimador] = fator_nivel(y[recentes], modelo.predict(X[np.ix_(recentes, colunas)]))
-            if estimador == "com_clima" and salvar_modelos:
-                destino = ml_dir / "modelos"
-                destino.mkdir(parents=True, exist_ok=True)
-                modelo.save_model(str(destino / f"{alvo}_{ano_teste}.txt"))
+            previsto_teste = np.zeros(len(y))
+            previsto_ajustado = np.zeros(len(y))
+            for g in range(grupos or 1):
+                fora_do_treino = np.zeros(len(y), bool) if parte is None else parte == g
+                treino_g = treino & ~fora_do_treino
+                teste_g = teste if parte is None else teste & fora_do_treino
+                recentes_g = recentes & ~fora_do_treino
+                dados = lgb.Dataset(
+                    X[np.ix_(treino_g, colunas)],
+                    label=y[treino_g],
+                    feature_name=[nomes[i] for i in colunas],
+                    free_raw_data=True,
+                )
+                barra.set_description(f"{ano_teste} {estimador}")
+                modelo = lgb.train(params, dados, num_boost_round=rodadas, callbacks=[avancar])
+                fator = fator_nivel(y[recentes_g], modelo.predict(X[np.ix_(recentes_g, colunas)]))
+                previsto_teste[teste_g] = modelo.predict(X[np.ix_(teste_g, colunas)])
+                previsto_ajustado[teste_g] = previsto_teste[teste_g] * fator
+                if estimador == "com_clima" and salvar_modelos and parte is None:
+                    destino = ml_dir / "modelos"
+                    destino.mkdir(parents=True, exist_ok=True)
+                    modelo.save_model(str(destino / f"{alvo}_{ano_teste}.txt"))
+            previsoes[estimador] = previsto_teste[teste]
+            # Fator efetivo: igual ao do modelo quando há um só.
+            fatores[estimador] = float(previsto_ajustado[teste].sum() / previsto_teste[teste].sum())
+            ajustadas[estimador] = previsto_ajustado[teste]
 
         y_teste = y[teste]
         dias_unicos, indice_dia = np.unique(dia[teste], return_inverse=True)
         observado_dia = np.bincount(indice_dia, weights=y_teste)
         for estimador, sem_ajuste in previsoes.items():
-            previsto = sem_ajuste * fatores[estimador]
+            previsto = ajustadas[estimador]
             if salvar_previsoes:
                 np.save(saida / f"previsto_{estimador}_{ano_teste}.npy", previsto.astype(np.float32))
             previsto_dia = np.bincount(indice_dia, weights=previsto)
