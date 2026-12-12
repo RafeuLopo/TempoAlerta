@@ -29,6 +29,17 @@ Cada arquivo vai para o caminho indicado, relativo a `data/raw/`:
 
 Baixe o CNEFE de todo município que tenha ao menos um setor censitário com centroide dentro de um polígono de conjunto: os 24 municípios da área da Eletropaulo e 12 vizinhos tocados pelas bordas (Aracariguama, Cabreúva, Caieiras, Ferraz de Vasconcelos, Guarulhos, Ibiúna, Itanhaém, Itaquaquecetuba, Jundiaí, Miracatu, Pedro de Toledo e São Roque). O comando `silver-geo` interrompe a execução e lista os municípios cujo arquivo estiver faltando.
 
+### Geodatabases de outras distribuidoras
+
+Para atender outras distribuidoras, a camada `CONJ` de cada geodatabase fornece os polígonos dos conjuntos. Os arquivos ficam no catálogo da ANEEL no ArcGIS Online (proprietário `aneel_aneel`, tag `BDGD`), com um item por distribuidora e data de referência. Os tamanhos abaixo são da versão de 31/12/2025.
+
+| Escopo | Arquivos | Tamanho |
+|---|---|---|
+| Brasil | 99 | 29,5 GB (média de 0,3 GB; o maior é a Cemig-D, com 3,7 GB) |
+| Estado de SP | Enel SP, CPFL Paulista, CPFL Piratininga, CPFL Santa Cruz, Neoenergia Elektro, EDP SP e Energisa Sul-Sudeste | cerca de 5,4 GB |
+
+Destino sugerido: `aneel/bdgd/`, um arquivo por distribuidora. O catálogo também guarda versões anteriores (1.013 itens no total).
+
 ## Camadas
 
 ```
