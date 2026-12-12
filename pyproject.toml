@@ -17,7 +17,7 @@ dependencies = [
 consulta = ["duckdb>=1.0"]
 ml = ["lightgbm>=4.3", "scikit-learn>=1.4", "joblib>=1.3"]
 servico = ["fastapi>=0.110", "uvicorn>=0.29"]
-dev = ["duckdb>=1.0", "pytest>=8", "ruff>=0.4", "matplotlib>=3.8", "jupyter>=1.0"]
+dev = ["duckdb>=1.0", "pandas>=2.0", "pytest>=8", "ruff>=0.4", "matplotlib>=3.8", "jupyter>=1.0"]
 
 [build-system]
 requires = ["hatchling"]

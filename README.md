@@ -96,7 +96,7 @@ Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a ta
 | `silver/clima` (Open-Meteo, `ecmwf_ifs`, 2020 em diante) | concluída |
 | `silver/calendario` (feriados nacionais, estaduais e da capital) | concluída |
 | `gold/analytics` e catálogo DuckDB | concluída |
-| Análise exploratória | a fazer |
+| [Análise exploratória](notebooks/01_analise_exploratoria.ipynb) | concluída |
 | `gold/ml`: features, rótulos, baseline e LightGBM | a fazer |
 | Previsão de até 72 h e `gold/serving` | a fazer |
 | Site com mapa por hora, dashboard e cenário hipotético | a fazer |
