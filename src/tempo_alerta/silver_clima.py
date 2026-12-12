@@ -1,0 +1,125 @@
+"""Camada silver do clima: tabela por ponto e hora a partir do bruto do Open-Meteo.
+
+Só limpa e padroniza: nomes de colunas, tipos, instante em UTC, remoção de horas repetidas
+entre arquivos e verificação das unidades devolvidas pela API. Valores ausentes na origem
+continuam nulos.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+from tempo_alerta.clima import carregar_bruto
+
+COLUNAS = {
+    "wind_speed_10m": ("VentoMedioKmh", "km/h", pa.float32()),
+    "wind_gusts_10m": ("VentoRajadaKmh", "km/h", pa.float32()),
+    "wind_direction_10m": ("VentoDirecaoGraus", "°", pa.float32()),
+    "precipitation": ("PrecipitacaoMm", "mm", pa.float32()),
+    "rain": ("ChuvaMm", "mm", pa.float32()),
+    "temperature_2m": ("TemperaturaC", "°C", pa.float32()),
+    "relative_humidity_2m": ("UmidadeRelativaPct", "%", pa.float32()),
+    "dew_point_2m": ("PontoOrvalhoC", "°C", pa.float32()),
+    "surface_pressure": ("PressaoSuperficieHpa", "hPa", pa.float32()),
+    "pressure_msl": ("PressaoNivelMarHpa", "hPa", pa.float32()),
+    "cloud_cover": ("NuvensPct", "%", pa.float32()),
+    "cloud_cover_low": ("NuvensBaixasPct", "%", pa.float32()),
+    "cape": ("CapeJkg", "J/kg", pa.float32()),
+    "weather_code": ("CodigoTempoWmo", "wmo code", pa.int16()),
+}
+ESQUEMA = pa.schema(
+    [
+        ("PontoId", pa.string()),
+        ("DataHora", pa.timestamp("s", tz="UTC")),
+        *[(nome, tipo) for nome, _, tipo in COLUNAS.values()],
+        ("LatitudeModelo", pa.float64()),
+        ("LongitudeModelo", pa.float64()),
+        ("ElevacaoM", pa.float32()),
+        ("Ano", pa.int32()),
+    ]
+)
+
+
+def _normalizar_unidade(u: str) -> str:
+    """A API devolve símbolos que podem chegar com a codificação trocada."""
+    return u.replace("�", "°")
+
+
+def ler_arquivo(arquivo: Path, ponto: str) -> pa.Table:
+    """Converte um arquivo bruto em tabela, validando unidades e tamanho das séries."""
+    bruto = carregar_bruto(arquivo)
+    horario = bruto["hourly"]
+    unidades = bruto["hourly_units"]
+    for api, (_, esperada, _) in COLUNAS.items():
+        recebida = _normalizar_unidade(unidades[api])
+        if recebida != esperada:
+            raise ValueError(f"{arquivo}: unidade de {api} é {recebida!r}, esperado {esperada!r}")
+    tempos = horario["time"]
+    for api in COLUNAS:
+        if len(horario[api]) != len(tempos):
+            raise ValueError(f"{arquivo}: série {api} com tamanho diferente do tempo")
+    instantes = [
+        int(datetime.fromisoformat(t).replace(tzinfo=timezone.utc).timestamp()) for t in tempos
+    ]
+    n = len(tempos)
+    colunas = {
+        "PontoId": pa.array([ponto] * n, pa.string()),
+        "DataHora": pa.array(instantes, pa.int64()).cast(pa.timestamp("s", tz="UTC")),
+    }
+    for api, (nome, _, tipo) in COLUNAS.items():
+        colunas[nome] = pa.array(horario[api], type=pa.float64()).cast(tipo)
+    colunas["LatitudeModelo"] = pa.array([bruto["latitude"]] * n, pa.float64())
+    colunas["LongitudeModelo"] = pa.array([bruto["longitude"]] * n, pa.float64())
+    colunas["ElevacaoM"] = pa.array([bruto.get("elevation")] * n, pa.float32())
+    colunas["Ano"] = pc.year(colunas["DataHora"]).cast(pa.int32())
+    return pa.table(colunas, schema=ESQUEMA)
+
+
+def consolidar(raw_ponto: Path, ponto: str) -> pa.Table:
+    """Une os arquivos de um ponto; em horas repetidas vale o arquivo de maior data final."""
+    arquivos = sorted(raw_ponto.glob("*.json"), key=lambda f: (f.stem[:4], f.stem))
+    if not arquivos:
+        return ESQUEMA.empty_table()
+    tabela = pa.concat_tables([ler_arquivo(f, ponto) for f in arquivos])
+    ordem = pc.sort_indices(tabela, sort_keys=[("DataHora", "ascending")])
+    tabela = tabela.take(ordem)
+    chaves = tabela["DataHora"].to_pylist()
+    manter = [i for i in range(len(chaves)) if i == len(chaves) - 1 or chaves[i] != chaves[i + 1]]
+    return tabela.take(pa.array(manter, pa.int64()))
+
+
+def horas_faltantes(tabela: pa.Table) -> int:
+    """Horas ausentes entre a primeira e a última de uma série de um único ponto."""
+    if tabela.num_rows < 2:
+        return 0
+    t = sorted(v.timestamp() for v in tabela["DataHora"].to_pylist())
+    esperado = int((t[-1] - t[0]) // 3600) + 1
+    return esperado - len(t)
+
+
+def build_clima(raw_dir: Path, silver_dir: Path) -> dict[str, int]:
+    """Consolida todos os pontos de `raw_dir` em `silver/clima/Ano=AAAA/`."""
+    pastas = sorted(p for p in raw_dir.iterdir() if p.is_dir())
+    partes = []
+    faltantes = 0
+    for pasta in pastas:
+        tabela = consolidar(pasta, pasta.name)
+        faltantes += horas_faltantes(tabela)
+        partes.append(tabela)
+    if not partes:
+        raise FileNotFoundError(f"Nenhum ponto baixado em {raw_dir}")
+    clima = pa.concat_tables(partes)
+    destino = silver_dir / "clima"
+    pq.write_to_dataset(
+        clima,
+        root_path=destino,
+        partition_cols=["Ano"],
+        existing_data_behavior="delete_matching",
+        basename_template="part-{i}.parquet",
+    )
+    return {"pontos": len(pastas), "linhas": clima.num_rows, "horas_faltantes": faltantes}
