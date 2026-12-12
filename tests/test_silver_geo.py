@@ -98,3 +98,11 @@ def test_conjuntos_incluem_os_sem_poligono():
     assert linhas["B"]["NomeConjunto"] == "BUTANTA"
     assert linhas["Z"]["TemPoligono"] is False and linhas["Z"]["GeometriaWkb"] is None
     assert linhas["A"]["CodMunicipioPredominante"] == "3550308"
+
+
+def test_verificar_cnefe_completo_lista_municipios_sem_arquivo():
+    from pathlib import Path
+
+    zips = [Path("3550308_SAO_PAULO.zip"), Path("3518800_GUARULHOS.zip")]
+    faltando = geo.verificar_cnefe_completo(zips, {"3550308": 10, "3518800": 2, "3509007": 1})
+    assert faltando == ["3509007"]

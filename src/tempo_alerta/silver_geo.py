@@ -8,7 +8,6 @@ ao número de endereços.
 
 from __future__ import annotations
 
-import math
 import zipfile
 from pathlib import Path
 
@@ -20,11 +19,12 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pyogrio.raw as ogr_raw
 import shapely
+from pyproj import Geod
 
 from tempo_alerta.bronze import fold_text
 
 H3_RESOLUCAO = 8
-RAIO_AUTALICO_M = 6371007.2
+ELIPSOIDE = Geod(ellps="GRS80")
 CAMADA_CONJUNTOS = "CONJ"
 COLUNAS_CNEFE = {
     "COD_UNICO_ENDERECO": pa.string(),
@@ -37,26 +37,8 @@ COLUNAS_CNEFE = {
 
 
 def area_km2(geom: shapely.Geometry) -> float:
-    """Área em km² por projeção azimutal equivalente de Lambert na esfera autálica.
-
-    A projeção é centrada no centroide da geometria. O erro em relação ao
-    elipsoide é da ordem de décimos de ponto percentual em áreas urbanas.
-    """
-    centro = shapely.centroid(geom)
-    lon0, lat0 = math.radians(centro.x), math.radians(centro.y)
-
-    def projetar(coords: np.ndarray) -> np.ndarray:
-        lon, lat = np.radians(coords[:, 0]), np.radians(coords[:, 1])
-        k = np.sqrt(
-            2 / (1 + np.sin(lat0) * np.sin(lat) + np.cos(lat0) * np.cos(lat) * np.cos(lon - lon0))
-        )
-        x = RAIO_AUTALICO_M * k * np.cos(lat) * np.sin(lon - lon0)
-        y = RAIO_AUTALICO_M * k * (
-            np.cos(lat0) * np.sin(lat) - np.sin(lat0) * np.cos(lat) * np.cos(lon - lon0)
-        )
-        return np.column_stack([x, y])
-
-    return float(shapely.transform(geom, projetar).area / 1e6)
+    """Área geodésica em km² sobre o elipsoide GRS80 (referência do SIRGAS 2000)."""
+    return abs(ELIPSOIDE.geometry_area_perimeter(geom)[0]) / 1e6
 
 
 def ler_poligonos_conjuntos(geodatabase: Path) -> tuple[list[str], list[str], list[shapely.Geometry]]:
@@ -68,6 +50,29 @@ def ler_poligonos_conjuntos(geodatabase: Path) -> tuple[list[str], list[str], li
     nomes = [str(n).strip() for n in dados[1]]
     poligonos = [shapely.make_valid(g) for g in shapely.from_wkb(geometrias)]
     return codigos, nomes, poligonos
+
+
+def municipios_da_area(setores: Path, poligonos: list[shapely.Geometry]) -> dict[str, int]:
+    """Municípios com ao menos um setor censitário cujo centroide cai em um polígono.
+
+    Retorna o código do município e o número de setores nessa condição.
+    """
+    _, _, geometrias, dados = ogr_raw.read(
+        str(setores), columns=["CD_MUN"], read_geometry=True
+    )
+    centroides = shapely.centroid(shapely.from_wkb(geometrias))
+    setor_idx, _ = shapely.STRtree(poligonos).query(centroides, predicate="within")
+    codigos = [str(dados[0][i]) for i in np.unique(setor_idx)]
+    contagem: dict[str, int] = {}
+    for codigo in codigos:
+        contagem[codigo] = contagem.get(codigo, 0) + 1
+    return contagem
+
+
+def verificar_cnefe_completo(zips: list[Path], municipios: dict[str, int]) -> list[str]:
+    """Códigos de município da área que não têm arquivo do CNEFE."""
+    presentes = {z.name.split("_")[0] for z in zips}
+    return sorted(m for m in municipios if m not in presentes)
 
 
 def atribuir_conjunto(
@@ -167,7 +172,10 @@ def construir_conjunto_hex(enderecos: pa.Table) -> pa.Table:
 
 
 def construir_hexagonos(enderecos: pa.Table) -> pa.Table:
-    """Contagem de endereços por hexágono, total e por código de espécie."""
+    """Contagem de endereços por hexágono, total e por código de espécie.
+
+    Conta todos os endereços do hexágono, também os que ficam fora de qualquer conjunto.
+    """
     por_hex = _contar(enderecos, ["Hex"])
     colunas = {"Hex": por_hex["Hex"], "NEnderecos": por_hex["NEnderecos"]}
     for especie in range(1, 9):
@@ -311,6 +319,13 @@ def build_geo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
     geodatabase = next((raw_dir / "aneel" / "bdgd").glob("*.gdb.zip"))
     codigos, nomes, poligonos = ler_poligonos_conjuntos(geodatabase)
     zips = sorted((raw_dir / "ibge" / "cnefe").glob("*.zip"))
+    setores = next((raw_dir / "ibge" / "setores").glob("*.gpkg"))
+    municipios = municipios_da_area(setores, poligonos)
+    faltando = verificar_cnefe_completo(zips, municipios)
+    if faltando:
+        raise FileNotFoundError(
+            f"CNEFE ausente para municípios com setores dentro dos conjuntos: {faltando}"
+        )
     partes = []
     sobrepostos = 0
     for zip_cnefe in zips:
@@ -325,6 +340,7 @@ def build_geo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
 
     conjunto_hex = construir_conjunto_hex(enderecos)
     hex_tabela = construir_hexagonos(enderecos)
+    hex_tabela = hex_tabela.filter(pc.is_in(hex_tabela["Hex"], value_set=pc.unique(conjunto_hex["Hex"])))
     conjuntos = construir_conjuntos(
         codigos, nomes, poligonos, enderecos, conjuntos_dos_eventos(silver_dir / "eventos")
     )
@@ -341,5 +357,6 @@ def build_geo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
         "hexagonos": hex_tabela.num_rows,
         "pares_conjunto_hex": conjunto_hex.num_rows,
         "conjuntos": conjuntos.num_rows,
+        "municipios_com_cnefe": len(zips),
         "conjuntos_sem_poligono": pc.sum(pc.invert(conjuntos["TemPoligono"]).cast(pa.int64())).as_py(),
     }

@@ -27,7 +27,7 @@ Cada arquivo vai para o caminho indicado, relativo a `data/raw/`:
 | Agregados do Censo por setor | [ftp.ibge.gov.br](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/Agregados_por_Setor_csv/) | `ibge/agregados/` |
 | Clima e previsão | [open-meteo.com](https://open-meteo.com/en/docs/historical-forecast-api) | obtido pela API, sem arquivo manual |
 
-Os municípios do CNEFE são os 24 atendidos pela Eletropaulo, listados na coluna `CodMunicipioIBGE` das interrupções de 2026.
+Baixe o CNEFE de todo município que tenha ao menos um setor censitário com centroide dentro de um polígono de conjunto: os 24 municípios da área da Eletropaulo e 12 vizinhos tocados pelas bordas (Aracariguama, Cabreúva, Caieiras, Ferraz de Vasconcelos, Guarulhos, Ibiúna, Itanhaém, Itaquaquecetuba, Jundiaí, Miracatu, Pedro de Toledo e São Roque). O comando `silver-geo` interrompe a execução e lista os municípios cujo arquivo estiver faltando.
 
 ## Camadas
 

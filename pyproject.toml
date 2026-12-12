@@ -8,6 +8,7 @@ dependencies = [
     "pyogrio>=0.7",
     "shapely>=2.0",
     "h3>=4.0",
+    "pyproj>=3.6",
     "httpx>=0.27",
 ]
 
