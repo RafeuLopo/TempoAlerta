@@ -38,8 +38,12 @@ def catalogo_sintetico(gold):
         con.execute("CREATE TABLE silver.clima_pontos AS SELECT 'A' AS CodConjunto, 'p' AS PontoId")
         con.execute(
             "CREATE TABLE analytics.dim_conjunto AS SELECT 'A' AS CodConjunto, 1.0 AS AreaKm2, "
-            "2.0 AS Populacao, 3 AS NEnderecos, 4.0 AS ConsumidoresAtivos, "
+            "2.0 AS Populacao, 3 AS NEnderecos, "
             "-23.5 AS CentroideLat, -46.6 AS CentroideLon"
+        )
+        con.execute(
+            "CREATE TABLE silver.eventos AS SELECT 'A' AS CodConjUnidadeConsumidora, a AS AnoInicio, "
+            "n AS QtdConsumidoresAtivos FROM (VALUES (2022, 7), (2023, 9)) t(a, n)"
         )
         con.execute(
             "CREATE TABLE analytics.dim_tempo AS SELECT h AS HoraLocal, hour(h) AS Hora, "
@@ -76,6 +80,8 @@ def test_features_usam_o_clima_do_fim_do_intervalo(ml):
     assert linha["rajada"] == 3.0
     assert linha["chuva_3h"] == 1 + 2 + 3
     assert linha["rajada_6h"] == 3.0
+    # Linhas de 2023 usam os consumidores de 2022, e as de 2024, os de 2023.
+    assert features[0]["consumidores"] == 7.0 and linha["consumidores"] == 9.0
 
 
 def test_rotulos_contam_ocorrencias_distintas_e_excluem_programadas(ml):

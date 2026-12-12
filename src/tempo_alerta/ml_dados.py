@@ -9,6 +9,9 @@ Grava duas tabelas em `gold/ml`, ambas com a chave `(CodConjunto, Hora)` e orden
 e a rajada marcadas em `h` se referem ao intervalo que termina em `h`; por isso a linha de `Hora`
 usa o clima marcado em `Hora+1`. Os acumulados incluem o próprio intervalo e os anteriores.
 
+`consumidores` é a mediana de consumidores ativos do conjunto no ano anterior ao da linha, para
+não usar informação posterior a ela; fica nula quando o conjunto não tem registros nesse ano.
+
 As colunas de rótulo têm o sufixo `_vv` quando contam só os grupos `VENTO` e `VEGETACAO`.
 
 Quando `silver/clima_gfs` ou `silver/clima_icon` existem, rajada, vento, chuva e CAPE desses
@@ -72,6 +75,13 @@ def _consulta_features(alternativos: list[str]) -> str:
         FROM silver.clima c
         JOIN silver.clima_pontos k USING (PontoId){juncoes_alt}
         WINDOW w AS (PARTITION BY k.CodConjunto ORDER BY c.DataHora)
+    ),
+    ativos AS (
+        SELECT CodConjUnidadeConsumidora AS CodConjunto,
+               AnoInicio + 1 AS Ano,
+               median(QtdConsumidoresAtivos)::FLOAT AS consumidores
+        FROM silver.eventos
+        GROUP BY ALL
     )
     SELECT clima.* EXCLUDE (HoraClima),
            HoraClima - INTERVAL 1 HOUR AS Hora,
@@ -82,14 +92,15 @@ def _consulta_features(alternativos: list[str]) -> str:
            d.AreaKm2::FLOAT AS area_km2,
            d.Populacao::FLOAT AS populacao,
            d.NEnderecos::FLOAT AS enderecos,
-           d.ConsumidoresAtivos::FLOAT AS consumidores,
+           a.consumidores,
            d.CentroideLat::FLOAT AS latitude,
            d.CentroideLon::FLOAT AS longitude
     FROM clima
     JOIN analytics.dim_conjunto d USING (CodConjunto)
     JOIN analytics.dim_tempo t ON t.HoraLocal = clima.HoraClima - INTERVAL 1 HOUR
+    LEFT JOIN ativos a ON a.CodConjunto = clima.CodConjunto AND a.Ano = year(t.HoraLocal)
     WHERE t.HoraLocal >= '{INICIO}'
-    ORDER BY CodConjunto, Hora
+    ORDER BY clima.CodConjunto, Hora
     """
 
 

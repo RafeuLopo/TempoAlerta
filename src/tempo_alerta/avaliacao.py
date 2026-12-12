@@ -126,8 +126,15 @@ def avaliar(
     anos_teste: tuple[int, ...] = ANOS_TESTE,
     rodadas: int = RODADAS,
     parametros: dict | None = None,
+    estimadores: tuple[str, ...] = ("sem_clima", "com_clima"),
+    excluir: tuple[str, ...] = (),
+    saida: Path | None = None,
 ) -> list[dict]:
-    """Roda as dobras para `alvo` e grava as tabelas em `ml_dir/avaliacao`."""
+    """Roda as dobras para `alvo` e grava as tabelas em `saida` (padrão: `ml_dir/avaliacao/alvo`).
+
+    A climatologia é sempre calculada; `estimadores` escolhe os modelos LightGBM e `excluir`
+    retira features pelo nome. Os modelos treinados só são salvos quando `saida` não é informada.
+    """
     import lightgbm as lgb
     import pyarrow as pa
     import pyarrow.compute as pc
@@ -145,7 +152,8 @@ def avaliar(
     ano = hora.astype("datetime64[Y]").astype(int) + 1970
     dia = hora.astype("datetime64[D]")
     codigos, conjunto = np.unique(features["CodConjunto"].to_numpy(zero_copy_only=False), return_inverse=True)
-    nomes = [c for c in features.column_names if c not in ("CodConjunto", "Hora")] + ["taxa_historica"]
+    fora = {"CodConjunto", "Hora", *excluir}
+    nomes = [c for c in features.column_names if c not in fora] + ["taxa_historica"]
     X = np.empty((len(y), len(nomes)), dtype=np.float32)
     for i, nome in enumerate(nomes[:-1]):
         X[:, i] = pc.cast(features[nome], pa.float32()).to_numpy(zero_copy_only=False)
@@ -154,12 +162,14 @@ def avaliar(
     del features, rotulos
 
     conjuntos_de_features = {
-        "sem_clima": [nomes.index(c) for c in CALENDARIO_E_CONJUNTO],
+        "sem_clima": [nomes.index(c) for c in CALENDARIO_E_CONJUNTO if c in nomes],
         "com_clima": list(range(len(nomes))),
     }
+    conjuntos_de_features = {k: v for k, v in conjuntos_de_features.items() if k in estimadores}
     params = {**PARAMETROS, **(parametros or {})}
     linhas_metricas, linhas_dias, linhas_calibracao = [], [], []
-    saida = ml_dir / "avaliacao" / alvo
+    salvar_modelos = saida is None
+    saida = saida or ml_dir / "avaliacao" / alvo
     saida.mkdir(parents=True, exist_ok=True)
     dobras = [a for a in anos_teste if (ano < a).any() and (ano == a).any()]
     barra = tqdm(total=len(dobras) * len(conjuntos_de_features) * rodadas, unit="rodada")
@@ -186,7 +196,7 @@ def avaliar(
             modelo = lgb.train(params, dados, num_boost_round=rodadas, callbacks=[avancar])
             previsoes[estimador] = modelo.predict(X[np.ix_(teste, colunas)])
             fatores[estimador] = fator_nivel(y[recentes], modelo.predict(X[np.ix_(recentes, colunas)]))
-            if estimador == "com_clima":
+            if estimador == "com_clima" and salvar_modelos:
                 destino = ml_dir / "modelos"
                 destino.mkdir(parents=True, exist_ok=True)
                 modelo.save_model(str(destino / f"{alvo}_{ano_teste}.txt"))
