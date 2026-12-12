@@ -5,6 +5,9 @@ Cada conjunto com polígono é ligado ao ponto de uma grade regular de 0,1° que
 histórico de previsões com o modelo `ecmwf_ifs` (HRES, 9 km), um arquivo bruto por ponto e
 período, gravado exatamente como a API devolveu.
 
+Os modelos de `MODELOS_ALTERNATIVOS` são baixados nos mesmos pontos, com menos variáveis e a
+partir do primeiro ano com dados. Todos dividem o mesmo orçamento de chamadas.
+
 O estado do download é o próprio conjunto de arquivos em disco: um ano fechado é um
 arquivo `AAAA.json`; o ano em curso é completado em arquivos `AAAA_FIM.json`, em que FIM é
 a última data contida. Reexecutar só pede o que falta.
@@ -47,6 +50,9 @@ VARIAVEIS = (
     "cape",
     "weather_code",
 )
+# Modelo -> primeiro ano com dados no histórico de previsões.
+MODELOS_ALTERNATIVOS = {"gfs_seamless": 2021, "icon_seamless": 2022}
+VARIAVEIS_ALTERNATIVAS = ("wind_speed_10m", "wind_gusts_10m", "precipitation", "cape")
 LIMITE_MINUTO = 600.0
 LIMITE_HORA = 5000.0
 LIMITE_DIA = 10000.0
@@ -129,6 +135,21 @@ class Tarefa:
     inicio: date
     fim: date
     arquivo: Path
+    modelo: str = MODELO
+    variaveis: tuple[str, ...] = VARIAVEIS
+
+
+def plano_do_modelo(modelo: str) -> tuple[int, tuple[str, ...]]:
+    """Ano inicial e variáveis pedidas para o modelo."""
+    if modelo == MODELO:
+        return ANO_INICIAL, VARIAVEIS
+    return MODELOS_ALTERNATIVOS[modelo], VARIAVEIS_ALTERNATIVAS
+
+
+def custo_estimado(tarefa: Tarefa) -> float:
+    """Peso da requisição: dias / 14, multiplicado por variáveis / 10 quando passam de dez."""
+    dias = (tarefa.fim - tarefa.inicio).days + 1
+    return max(1.0, dias / 14) * max(1.0, len(tarefa.variaveis) / 10)
 
 
 def _fim_do_arquivo(nome: str) -> date | None:
@@ -140,9 +161,15 @@ def _fim_do_arquivo(nome: str) -> date | None:
 
 
 def planejar(
-    pontos: list[tuple[str, float, float]], raw_dir: Path, ate: date, ano_inicial: int = ANO_INICIAL
+    pontos: list[tuple[str, float, float]],
+    raw_dir: Path,
+    ate: date,
+    ano_inicial: int | None = None,
+    modelo: str = MODELO,
 ) -> list[Tarefa]:
     """Tarefas pendentes: o que falta entre o início do período e a data `ate`."""
+    primeiro_ano, variaveis = plano_do_modelo(modelo)
+    ano_inicial = ano_inicial or primeiro_ano
     tarefas: list[Tarefa] = []
     for ponto, lat, lon in pontos:
         pasta = raw_dir / ponto
@@ -161,7 +188,7 @@ def planejar(
             if inicio > fim:
                 continue
             nome = f"{ano}.json" if fim == date(ano, 12, 31) else f"{ano}_{fim.isoformat()}.json"
-            tarefas.append(Tarefa(ponto, lat, lon, inicio, fim, pasta / nome))
+            tarefas.append(Tarefa(ponto, lat, lon, inicio, fim, pasta / nome, modelo, variaveis))
     return tarefas
 
 
@@ -215,8 +242,8 @@ def _requisitar(
         "longitude": tarefa.lon,
         "start_date": tarefa.inicio.isoformat(),
         "end_date": tarefa.fim.isoformat(),
-        "hourly": ",".join(VARIAVEIS),
-        "models": MODELO,
+        "hourly": ",".join(tarefa.variaveis),
+        "models": tarefa.modelo,
         "timezone": "UTC",
     }
     for tentativa in range(1, MAX_TENTATIVAS + 1):

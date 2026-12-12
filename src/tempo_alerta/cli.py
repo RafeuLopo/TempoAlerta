@@ -9,7 +9,18 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from tempo_alerta import analytics, bronze, calendario, censo, clima, silver, silver_clima, silver_geo
+from tempo_alerta import (
+    analytics,
+    avaliacao,
+    bronze,
+    calendario,
+    censo,
+    clima,
+    ml_dados,
+    silver,
+    silver_clima,
+    silver_geo,
+)
 
 
 def data_dir() -> Path:
@@ -47,9 +58,17 @@ def main(argv: list[str] | None = None) -> int:
     cb.add_argument("--limite", type=int, help="número máximo de requisições nesta execução")
     cb.add_argument("--simular", action="store_true", help="só lista o que falta e o custo")
 
-    etapas.add_parser("silver-clima", help="raw do Open-Meteo -> silver/clima")
+    sc = etapas.add_parser("silver-clima", help="raw do Open-Meteo -> silver/clima")
+    modelos = [clima.MODELO, *clima.MODELOS_ALTERNATIVOS]
+    for sub in (cb, sc):
+        sub.add_argument("--modelo", choices=modelos, default=clima.MODELO, help="modelo de previsão")
 
     etapas.add_parser("gold-analytics", help="silver -> gold/analytics e catálogo DuckDB")
+
+    etapas.add_parser("gold-ml", help="catálogo e clima -> features e rótulos por conjunto e hora")
+
+    av = etapas.add_parser("avaliar", help="treina e avalia em janelas deslizantes anuais")
+    av.add_argument("--alvo", default="ocorrencias_vv", help="coluna de gold/ml/rotulos")
 
     args = parser.parse_args(argv)
     base = data_dir()
@@ -84,18 +103,29 @@ def main(argv: list[str] | None = None) -> int:
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     elif args.etapa == "clima-baixar":
         pontos = pq.read_table(base / "silver" / "clima_pontos" / "part-0.parquet")
-        raw = base / "raw" / "openmeteo" / clima.MODELO
-        tarefas = clima.planejar(clima.pontos_distintos(pontos), raw, clima.ultimo_dia_disponivel())
+        openmeteo = base / "raw" / "openmeteo"
+        tarefas = clima.planejar(
+            clima.pontos_distintos(pontos),
+            openmeteo / args.modelo,
+            clima.ultimo_dia_disponivel(),
+            modelo=args.modelo,
+        )
         if args.simular:
-            print(f"requisicoes={len(tarefas)} chamadas_estimadas={round(len(tarefas) * 36.6)}")
+            chamadas = sum(clima.custo_estimado(t) for t in tarefas)
+            print(f"requisicoes={len(tarefas)} chamadas_estimadas={round(chamadas)}")
         else:
-            resumo = clima.baixar(tarefas, raw / "_uso.txt", limite=args.limite)
+            resumo = clima.baixar(tarefas, openmeteo / "_uso.txt", limite=args.limite)
             print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     elif args.etapa == "silver-clima":
-        raw = base / "raw" / "openmeteo" / clima.MODELO
-        resumo = silver_clima.build_clima(raw, base / "silver")
+        raw = base / "raw" / "openmeteo" / args.modelo
+        resumo = silver_clima.build_clima(raw, base / "silver", args.modelo)
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     elif args.etapa == "gold-analytics":
         resumo = analytics.build_analytics(base / "silver", base / "gold")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "gold-ml":
+        resumo = ml_dados.build_ml(base / "silver", base / "gold")
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "avaliar":
+        avaliacao.avaliar(base / "gold" / "ml", args.alvo)
     return 0

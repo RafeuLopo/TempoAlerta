@@ -217,3 +217,18 @@ def test_build_clima_particiona_por_ano(tmp_path):
     resumo = silver_clima.build_clima(raw, silver)
     assert resumo == {"pontos": 1, "linhas": 4, "horas_faltantes": 0}
     assert sorted(p.name for p in (silver / "clima").iterdir()) == ["Ano=2020", "Ano=2021"]
+
+
+def test_modelo_alternativo_pede_suas_variaveis_e_gera_tabela_propria(tmp_path):
+    pontos = [("p1", -23.5, -46.6)]
+    raw, silver = tmp_path / "raw", tmp_path / "silver"
+    tarefas = clima.planejar(pontos, raw, date(2021, 12, 31), modelo="gfs_seamless")
+    assert [t.inicio.year for t in tarefas] == [2021]
+    sessao = SessaoFalsa([RespostaFalsa(200, resposta_api("2021-01-01T00:00", 24))])
+    clima.baixar(tarefas, tmp_path / "uso.txt", sessao, dormir=lambda s: None)
+    assert sessao.chamadas[0]["models"] == "gfs_seamless"
+    assert sessao.chamadas[0]["hourly"] == ",".join(clima.VARIAVEIS_ALTERNATIVAS)
+    silver_clima.build_clima(raw, silver, "gfs_seamless")
+    tabela = silver_clima.consolidar(raw / "p1", "p1", clima.VARIAVEIS_ALTERNATIVAS)
+    assert "TemperaturaC" not in tabela.column_names and "VentoRajadaKmh" in tabela.column_names
+    assert (silver / "clima_gfs" / "Ano=2021").is_dir()

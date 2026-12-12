@@ -3,6 +3,9 @@
 Só limpa e padroniza: nomes de colunas, tipos, instante em UTC, remoção de horas repetidas
 entre arquivos e verificação das unidades devolvidas pela API. Valores ausentes na origem
 continuam nulos.
+
+O `ecmwf_ifs` vai para `silver/clima`; cada modelo alternativo, para `silver/clima_<nome>`,
+com o mesmo formato e só as variáveis baixadas para ele.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from tempo_alerta.clima import carregar_bruto
+from tempo_alerta.clima import MODELO, carregar_bruto, plano_do_modelo
 
 COLUNAS = {
     "wind_speed_10m": ("VentoMedioKmh", "km/h", pa.float32()),
@@ -32,17 +35,27 @@ COLUNAS = {
     "cape": ("CapeJkg", "J/kg", pa.float32()),
     "weather_code": ("CodigoTempoWmo", "wmo code", pa.int16()),
 }
-ESQUEMA = pa.schema(
-    [
-        ("PontoId", pa.string()),
-        ("DataHora", pa.timestamp("s", tz="UTC")),
-        *[(nome, tipo) for nome, _, tipo in COLUNAS.values()],
-        ("LatitudeModelo", pa.float64()),
-        ("LongitudeModelo", pa.float64()),
-        ("ElevacaoM", pa.float32()),
-        ("Ano", pa.int32()),
-    ]
-)
+
+
+def esquema(variaveis: tuple[str, ...]) -> pa.Schema:
+    return pa.schema(
+        [
+            ("PontoId", pa.string()),
+            ("DataHora", pa.timestamp("s", tz="UTC")),
+            *[(COLUNAS[api][0], COLUNAS[api][2]) for api in variaveis],
+            ("LatitudeModelo", pa.float64()),
+            ("LongitudeModelo", pa.float64()),
+            ("ElevacaoM", pa.float32()),
+            ("Ano", pa.int32()),
+        ]
+    )
+
+
+ESQUEMA = esquema(tuple(COLUNAS))
+
+
+def nome_tabela(modelo: str) -> str:
+    return "clima" if modelo == MODELO else f"clima_{modelo.removesuffix('_seamless')}"
 
 
 def _normalizar_unidade(u: str) -> str:
@@ -50,17 +63,18 @@ def _normalizar_unidade(u: str) -> str:
     return u.replace("�", "°")
 
 
-def ler_arquivo(arquivo: Path, ponto: str) -> pa.Table:
+def ler_arquivo(arquivo: Path, ponto: str, variaveis: tuple[str, ...] = tuple(COLUNAS)) -> pa.Table:
     """Converte um arquivo bruto em tabela, validando unidades e tamanho das séries."""
     bruto = carregar_bruto(arquivo)
     horario = bruto["hourly"]
     unidades = bruto["hourly_units"]
-    for api, (_, esperada, _) in COLUNAS.items():
+    for api in variaveis:
+        esperada = COLUNAS[api][1]
         recebida = _normalizar_unidade(unidades[api])
         if recebida != esperada:
             raise ValueError(f"{arquivo}: unidade de {api} é {recebida!r}, esperado {esperada!r}")
     tempos = horario["time"]
-    for api in COLUNAS:
+    for api in variaveis:
         if len(horario[api]) != len(tempos):
             raise ValueError(f"{arquivo}: série {api} com tamanho diferente do tempo")
     instantes = [
@@ -71,21 +85,22 @@ def ler_arquivo(arquivo: Path, ponto: str) -> pa.Table:
         "PontoId": pa.array([ponto] * n, pa.string()),
         "DataHora": pa.array(instantes, pa.int64()).cast(pa.timestamp("s", tz="UTC")),
     }
-    for api, (nome, _, tipo) in COLUNAS.items():
+    for api in variaveis:
+        nome, _, tipo = COLUNAS[api]
         colunas[nome] = pa.array(horario[api], type=pa.float64()).cast(tipo)
     colunas["LatitudeModelo"] = pa.array([bruto["latitude"]] * n, pa.float64())
     colunas["LongitudeModelo"] = pa.array([bruto["longitude"]] * n, pa.float64())
     colunas["ElevacaoM"] = pa.array([bruto.get("elevation")] * n, pa.float32())
     colunas["Ano"] = pc.year(colunas["DataHora"]).cast(pa.int32())
-    return pa.table(colunas, schema=ESQUEMA)
+    return pa.table(colunas, schema=esquema(variaveis))
 
 
-def consolidar(raw_ponto: Path, ponto: str) -> pa.Table:
+def consolidar(raw_ponto: Path, ponto: str, variaveis: tuple[str, ...] = tuple(COLUNAS)) -> pa.Table:
     """Une os arquivos de um ponto; em horas repetidas vale o arquivo de maior data final."""
     arquivos = sorted(raw_ponto.glob("*.json"), key=lambda f: (f.stem[:4], f.stem))
     if not arquivos:
-        return ESQUEMA.empty_table()
-    tabela = pa.concat_tables([ler_arquivo(f, ponto) for f in arquivos])
+        return esquema(variaveis).empty_table()
+    tabela = pa.concat_tables([ler_arquivo(f, ponto, variaveis) for f in arquivos])
     ordem = pc.sort_indices(tabela, sort_keys=[("DataHora", "ascending")])
     tabela = tabela.take(ordem)
     chaves = tabela["DataHora"].to_pylist()
@@ -102,19 +117,20 @@ def horas_faltantes(tabela: pa.Table) -> int:
     return esperado - len(t)
 
 
-def build_clima(raw_dir: Path, silver_dir: Path) -> dict[str, int]:
-    """Consolida todos os pontos de `raw_dir` em `silver/clima/Ano=AAAA/`."""
+def build_clima(raw_dir: Path, silver_dir: Path, modelo: str = MODELO) -> dict[str, int]:
+    """Consolida os pontos de `raw_dir`, baixados do `modelo`, na tabela silver dele."""
+    variaveis = plano_do_modelo(modelo)[1]
     pastas = sorted(p for p in raw_dir.iterdir() if p.is_dir())
     partes = []
     faltantes = 0
     for pasta in pastas:
-        tabela = consolidar(pasta, pasta.name)
+        tabela = consolidar(pasta, pasta.name, variaveis)
         faltantes += horas_faltantes(tabela)
         partes.append(tabela)
     if not partes:
         raise FileNotFoundError(f"Nenhum ponto baixado em {raw_dir}")
     clima = pa.concat_tables(partes)
-    destino = silver_dir / "clima"
+    destino = silver_dir / nome_tabela(modelo)
     pq.write_to_dataset(
         clima,
         root_path=destino,
