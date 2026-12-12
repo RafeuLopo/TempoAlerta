@@ -34,6 +34,7 @@ def rodar(ml_dir: Path, nome: str, excluir: tuple[str, ...] = (), alvo: str = "o
         estimadores=("com_clima",),
         excluir=excluir,
         saida=pasta / nome,
+        salvar_previsoes=True,
     )
     novas = [
         {"experimento": nome, "excluidas": ",".join(excluir), **linha}
@@ -45,3 +46,29 @@ def rodar(ml_dir: Path, nome: str, excluir: tuple[str, ...] = (), alvo: str = "o
     antigas = [r for r in antigas if not (r["experimento"] == nome and r["alvo"] == alvo)]
     pq.write_table(pa.Table.from_pylist(antigas + novas), arquivo)
     return novas
+
+
+def somar(ml_dir: Path, partes: tuple[str, ...], alvo: str) -> list[dict]:
+    """Soma as previsões dos experimentos em `partes` e avalia o resultado contra `alvo`.
+
+    Devolve uma linha por ano e janela.
+    """
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    tabela = pq.read_table(ml_dir / "rotulos" / "part-0.parquet", columns=["CodConjunto", "Hora", alvo])
+    hora = tabela["Hora"].to_numpy()
+    ano = hora.astype("datetime64[Y]").astype(int) + 1970
+    _, conjunto = np.unique(tabela["CodConjunto"].to_numpy(zero_copy_only=False), return_inverse=True)
+    y = tabela[alvo].to_numpy().astype(np.float64)
+    linhas = []
+    for a in ANOS_SELECAO:
+        previsto = sum(
+            np.load(ml_dir / "experimentos" / p / f"previsto_com_clima_{a}.npy").astype(np.float64)
+            for p in partes
+        )
+        m = ano == a
+        for horas in avaliacao.JANELAS_H:
+            obs_j, prev_j = avaliacao.somar_janelas(conjunto[m], hora[m], horas, y[m], previsto)
+            linhas.append({"ano_teste": a, "janela_h": horas, **avaliacao.metricas(obs_j, prev_j)})
+    return linhas

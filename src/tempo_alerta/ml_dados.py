@@ -12,7 +12,9 @@ usa o clima marcado em `Hora+1`. Os acumulados incluem o próprio intervalo e os
 `consumidores` é a mediana de consumidores ativos do conjunto no ano anterior ao da linha, para
 não usar informação posterior a ela; fica nula quando o conjunto não tem registros nesse ano.
 
-As colunas de rótulo têm o sufixo `_vv` quando contam só os grupos `VENTO` e `VEGETACAO`.
+`ocorrencias` conta todas as causas não programadas e se divide em `ocorrencias_clima`
+(`VENTO`, `VEGETACAO` e `DESCARGA_ATMOSFERICA`) e `ocorrencias_demais`. As colunas com sufixo
+`_vv` contam só os grupos `VENTO` e `VEGETACAO`.
 
 Quando `silver/clima_gfs` ou `silver/clima_icon` existem, rajada, vento, chuva e CAPE desses
 modelos entram como colunas `gfs_*` e `icon_*`, nulas onde o modelo não tem dado.
@@ -25,6 +27,7 @@ from pathlib import Path
 FUSO = "America/Sao_Paulo"
 INICIO = "2020-01-01"
 GRUPOS_VV = ("VENTO", "VEGETACAO")
+GRUPOS_CLIMA = (*GRUPOS_VV, "DESCARGA_ATMOSFERICA")
 MODELOS_ALTERNATIVOS = ("gfs", "icon")
 
 _JANELA = "PARTITION BY CodConjunto ORDER BY HoraClima ROWS BETWEEN {} PRECEDING AND CURRENT ROW"
@@ -111,6 +114,8 @@ _CONSULTA_ROTULOS = f"""
                count(DISTINCT f.IdOcorrencia) AS ocorrencias,
                sum(f.ConsumidoresAfetados) AS consumidores_afetados,
                sum(f.ConsumidoresHora) AS consumidores_hora,
+               count(DISTINCT f.IdOcorrencia) FILTER (c.GrupoCausa IN {GRUPOS_CLIMA})
+                   AS ocorrencias_clima,
                count(DISTINCT f.IdOcorrencia) FILTER (c.GrupoCausa IN {GRUPOS_VV}) AS ocorrencias_vv,
                sum(f.ConsumidoresAfetados) FILTER (c.GrupoCausa IN {GRUPOS_VV})
                    AS consumidores_afetados_vv,
@@ -125,6 +130,8 @@ _CONSULTA_ROTULOS = f"""
            coalesce(e.ocorrencias, 0)::FLOAT AS ocorrencias,
            coalesce(e.consumidores_afetados, 0)::FLOAT AS consumidores_afetados,
            coalesce(e.consumidores_hora, 0)::DOUBLE AS consumidores_hora,
+           coalesce(e.ocorrencias_clima, 0)::FLOAT AS ocorrencias_clima,
+           coalesce(e.ocorrencias - e.ocorrencias_clima, 0)::FLOAT AS ocorrencias_demais,
            coalesce(e.ocorrencias_vv, 0)::FLOAT AS ocorrencias_vv,
            coalesce(e.consumidores_afetados_vv, 0)::FLOAT AS consumidores_afetados_vv,
            coalesce(e.consumidores_hora_vv, 0)::DOUBLE AS consumidores_hora_vv

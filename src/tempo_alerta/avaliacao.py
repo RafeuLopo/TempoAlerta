@@ -145,11 +145,14 @@ def avaliar(
     estimadores: tuple[str, ...] = ("sem_clima", "com_clima"),
     excluir: tuple[str, ...] = (),
     saida: Path | None = None,
+    salvar_previsoes: bool = False,
 ) -> list[dict]:
     """Roda as dobras para `alvo` e grava as tabelas em `saida` (padrão: `ml_dir/avaliacao/alvo`).
 
     A climatologia é sempre calculada; `estimadores` escolhe os modelos LightGBM e `excluir`
     retira features pelo nome. Os modelos treinados só são salvos quando `saida` não é informada.
+    Com `salvar_previsoes`, grava `previsto_<estimador>_<ano>.npy`, já com o ajuste de nível, na
+    ordem das linhas do ano em `gold/ml/features`.
     """
     import lightgbm as lgb
     import pyarrow as pa
@@ -222,6 +225,8 @@ def avaliar(
         observado_dia = np.bincount(indice_dia, weights=y_teste)
         for estimador, sem_ajuste in previsoes.items():
             previsto = sem_ajuste * fatores[estimador]
+            if salvar_previsoes:
+                np.save(saida / f"previsto_{estimador}_{ano_teste}.npy", previsto.astype(np.float32))
             previsto_dia = np.bincount(indice_dia, weights=previsto)
             linhas_metricas.append(
                 {
@@ -244,6 +249,7 @@ def avaliar(
                         "ano_teste": ano_teste,
                         "estimador": estimador,
                         "janela_h": horas,
+                        "desvio_poisson": m_j["desvio_poisson"],
                         "taxa_base": float((obs_j > 0).mean()),
                         "pr_auc": m_j["pr_auc"],
                         "captura_5pct": m_j["captura_5pct"],

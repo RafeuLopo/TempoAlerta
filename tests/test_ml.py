@@ -89,6 +89,7 @@ def test_rotulos_contam_ocorrencias_distintas_e_excluem_programadas(ml):
     linha = next(r for r in rotulos if r["Hora"] == datetime(2024, 1, 1, 5))
     assert linha["ocorrencias"] == 2.0
     assert linha["ocorrencias_vv"] == 1.0
+    assert (linha["ocorrencias_clima"], linha["ocorrencias_demais"]) == (1.0, 1.0)
     assert linha["consumidores_afetados"] == 30.0
     assert linha["consumidores_hora_vv"] == 10.0
     assert sum(r["ocorrencias"] for r in rotulos) == 2.0
