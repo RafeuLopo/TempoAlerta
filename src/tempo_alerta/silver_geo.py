@@ -1,9 +1,11 @@
 """Camada silver geográfica: conjuntos, endereços, hexágonos e conjunto_hex.
 
-Cada endereço do CNEFE recebe um hexágono H3 e o conjunto cujo polígono o
+Cada endereço do CNEFE recebe um hexágono H3 em cada resolução de
+`RESOLUCOES_H3` (colunas `Hex8` e `Hex9`) e o conjunto cujo polígono o
 contém. A partir dessa atribuição são derivadas as tabelas `hexagonos` e
 `conjunto_hex`, em que a fração de cada hexágono por conjunto é proporcional
-ao número de endereços.
+ao número de endereços. As duas tabelas reúnem todas as resoluções,
+identificadas pela coluna `Resolucao`; somas e frações valem dentro de cada uma.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from pyproj import Geod
 
 from tempo_alerta.bronze import fold_text
 
-H3_RESOLUCAO = 8
+RESOLUCOES_H3 = (8, 9)
 ELIPSOIDE = Geod(ellps="GRS80")
 CAMADA_CONJUNTOS = "CONJ"
 COLUNAS_CNEFE = {
@@ -96,7 +98,7 @@ def atribuir_conjunto(
     return resultado, int(len(ponto_idx) - len(primeiros))
 
 
-def hexagonos(lat: np.ndarray, lon: np.ndarray, resolucao: int = H3_RESOLUCAO) -> list[str]:
+def hexagonos(lat: np.ndarray, lon: np.ndarray, resolucao: int) -> list[str]:
     return [h3.latlng_to_cell(a, b, resolucao) for a, b in zip(lat.tolist(), lon.tolist())]
 
 
@@ -134,7 +136,7 @@ def construir_enderecos(
             "CodEspecie": cnefe["COD_ESPECIE"],
             "Latitude": cnefe["LATITUDE"],
             "Longitude": cnefe["LONGITUDE"],
-            "Hex": pa.array(hexagonos(lat, lon), type=pa.string()),
+            **{f"Hex{r}": pa.array(hexagonos(lat, lon, r), type=pa.string()) for r in RESOLUCOES_H3},
             "CodConjunto": conjunto,
         }
     )
@@ -150,8 +152,18 @@ def _contar(tabela: pa.Table, chaves: list[str]) -> pa.Table:
     return contagem.select(chaves + ["NEnderecos"])
 
 
-def construir_conjunto_hex(enderecos: pa.Table) -> pa.Table:
+def _na_resolucao(enderecos: pa.Table, resolucao: int) -> pa.Table:
+    """Endereços com o hexágono da resolução pedida na coluna `Hex`."""
+    return enderecos.append_column("Hex", enderecos[f"Hex{resolucao}"])
+
+
+def _marcar_resolucao(tabela: pa.Table, resolucao: int) -> pa.Table:
+    return tabela.add_column(0, "Resolucao", pa.array(np.full(tabela.num_rows, resolucao, np.int8)))
+
+
+def construir_conjunto_hex(enderecos: pa.Table, resolucao: int) -> pa.Table:
     """Endereços por conjunto e hexágono, com a fração em cada direção."""
+    enderecos = _na_resolucao(enderecos, resolucao)
     dentro = enderecos.filter(pc.is_valid(enderecos["CodConjunto"]))
     par = _contar(dentro, ["CodConjunto", "Hex"])
     total_conjunto = par.group_by("CodConjunto").aggregate([("NEnderecos", "sum")])
@@ -166,16 +178,18 @@ def construir_conjunto_hex(enderecos: pa.Table) -> pa.Table:
     n = par["NEnderecos"].cast(pa.float64())
     par = par.append_column("FracaoDoConjunto", pc.divide(n, par["TotalConjunto"].cast(pa.float64())))
     par = par.append_column("FracaoDoHexagono", pc.divide(n, par["TotalHex"].cast(pa.float64())))
-    return par.select(
+    par = par.select(
         ["CodConjunto", "Hex", "NEnderecos", "FracaoDoConjunto", "FracaoDoHexagono"]
     ).sort_by([("CodConjunto", "ascending"), ("Hex", "ascending")])
+    return _marcar_resolucao(par, resolucao)
 
 
-def construir_hexagonos(enderecos: pa.Table) -> pa.Table:
+def construir_hexagonos(enderecos: pa.Table, resolucao: int) -> pa.Table:
     """Contagem de endereços por hexágono, total e por código de espécie.
 
     Conta todos os endereços do hexágono, também os que ficam fora de qualquer conjunto.
     """
+    enderecos = _na_resolucao(enderecos, resolucao)
     por_hex = _contar(enderecos, ["Hex"])
     colunas = {"Hex": por_hex["Hex"], "NEnderecos": por_hex["NEnderecos"]}
     for especie in range(1, 9):
@@ -190,7 +204,7 @@ def construir_hexagonos(enderecos: pa.Table) -> pa.Table:
     centros = [h3.cell_to_latlng(h) for h in por_hex["Hex"].to_pylist()]
     colunas["CentroLat"] = pa.array([c[0] for c in centros], type=pa.float64())
     colunas["CentroLon"] = pa.array([c[1] for c in centros], type=pa.float64())
-    return pa.table(colunas).sort_by("Hex")
+    return _marcar_resolucao(pa.table(colunas).sort_by("Hex"), resolucao)
 
 
 def construir_conjuntos(
@@ -338,8 +352,8 @@ def build_geo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
     destino_enderecos.mkdir(parents=True, exist_ok=True)
     pq.write_table(enderecos, destino_enderecos / "part-0.parquet", compression="zstd")
 
-    conjunto_hex = construir_conjunto_hex(enderecos)
-    hex_tabela = construir_hexagonos(enderecos)
+    conjunto_hex = pa.concat_tables([construir_conjunto_hex(enderecos, r) for r in RESOLUCOES_H3])
+    hex_tabela = pa.concat_tables([construir_hexagonos(enderecos, r) for r in RESOLUCOES_H3])
     hex_tabela = hex_tabela.filter(pc.is_in(hex_tabela["Hex"], value_set=pc.unique(conjunto_hex["Hex"])))
     conjuntos = construir_conjuntos(
         codigos, nomes, poligonos, enderecos, conjuntos_dos_eventos(silver_dir / "eventos")
@@ -354,7 +368,10 @@ def build_geo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
         "enderecos": enderecos.num_rows,
         "enderecos_em_conjunto": com_conjunto,
         "enderecos_em_mais_de_um_poligono": sobrepostos,
-        "hexagonos": hex_tabela.num_rows,
+        **{
+            f"hexagonos_res{r}": hex_tabela.filter(pc.equal(hex_tabela["Resolucao"], r)).num_rows
+            for r in RESOLUCOES_H3
+        },
         "pares_conjunto_hex": conjunto_hex.num_rows,
         "conjuntos": conjuntos.num_rows,
         "municipios_com_cnefe": len(zips),

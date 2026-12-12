@@ -7,6 +7,9 @@ preliminares do CNEFE) são reatribuídos ao setor da malha final que os contém
 
 Colunas dos agregados: v0001 = pessoas residentes, v0002 = domicílios, v0007 = domicílios
 particulares ocupados.
+
+A distribuição é feita em cada resolução H3 de `silver/enderecos`; a coluna `Resolucao`
+identifica a de cada linha, e os totais valem dentro de cada uma.
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pyogrio.raw as ogr_raw
 import shapely
+
+from tempo_alerta.silver_geo import RESOLUCOES_H3
 
 ESPECIES_RESIDENCIAIS = (1, 2)
 COLUNAS_AGREGADOS = {
@@ -151,13 +156,17 @@ def build_censo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
     agregados = ler_agregados(next((raw_dir / "ibge" / "agregados").glob("*.zip")))
     enderecos = pq.read_table(
         silver_dir / "enderecos" / "part-0.parquet",
-        columns=["CodSetor", "Hex", "CodEspecie", "Latitude", "Longitude"],
+        columns=["CodSetor", *(f"Hex{r}" for r in RESOLUCOES_H3), "CodEspecie", "Latitude", "Longitude"],
     )
     codigos, poligonos = ler_malha(next((raw_dir / "ibge" / "setores").glob("*.gpkg")))
     setor, reatribuidos = setor_efetivo(
         enderecos, set(agregados["CodSetor"].to_pylist()), codigos, poligonos
     )
-    populacao = distribuir(enderecos, setor, agregados)
+    partes = {}
+    for r in RESOLUCOES_H3:
+        parte = distribuir(enderecos.append_column("Hex", enderecos[f"Hex{r}"]), setor, agregados)
+        partes[r] = parte.add_column(0, "Resolucao", pa.array(np.full(parte.num_rows, r, np.int8)))
+    populacao = pa.concat_tables(partes.values())
     destino = silver_dir / "populacao_hex"
     destino.mkdir(parents=True, exist_ok=True)
     pq.write_table(populacao, destino / "part-0.parquet", compression="zstd")
@@ -165,10 +174,13 @@ def build_censo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
     usados = set(pc.unique(pc.drop_null(setor)).to_pylist())
     usados_tabela = agregados.filter(pc.is_in(agregados["CodSetor"], value_set=pa.array(sorted(usados))))
     return {
-        "hexagonos": populacao.num_rows,
+        **{f"hexagonos_res{r}": parte.num_rows for r, parte in partes.items()},
         "setores_distribuidos": len(usados),
         "enderecos_reatribuidos_por_posicao": reatribuidos,
         "enderecos_sem_setor": int(pc.sum(pc.is_null(setor).cast(pa.int64())).as_py()),
         "populacao_dos_setores": int(pc.sum(usados_tabela["Populacao"]).as_py()),
-        "populacao_nos_hexagonos": round(pc.sum(populacao["Populacao"]).as_py()),
+        **{
+            f"populacao_nos_hexagonos_res{r}": round(pc.sum(parte["Populacao"]).as_py())
+            for r, parte in partes.items()
+        },
     }

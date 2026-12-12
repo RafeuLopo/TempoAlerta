@@ -1,5 +1,7 @@
+import h3
 import numpy as np
 import pyarrow as pa
+import pytest
 import shapely
 
 from tempo_alerta import silver_geo as geo
@@ -59,9 +61,12 @@ def test_enderecos_sem_coordenada_sao_descartados_e_fora_de_conjunto_ficam_nulos
     assert sobrepostos == 0
 
 
-def test_conjunto_hex_fracoes_somam_um():
+@pytest.mark.parametrize("resolucao", geo.RESOLUCOES_H3)
+def test_conjunto_hex_fracoes_somam_um(resolucao):
     tabela, _, _ = enderecos_sinteticos()
-    ch = geo.construir_conjunto_hex(tabela).to_pylist()
+    ch = geo.construir_conjunto_hex(tabela, resolucao).to_pylist()
+    assert {r["Resolucao"] for r in ch} == {resolucao}
+    assert {h3.get_resolution(r["Hex"]) for r in ch} == {resolucao}
     por_conjunto: dict[str, float] = {}
     por_hex: dict[str, float] = {}
     for r in ch:
@@ -72,9 +77,11 @@ def test_conjunto_hex_fracoes_somam_um():
     assert sum(r["NEnderecos"] for r in ch) == 3
 
 
-def test_hexagonos_contam_enderecos_e_especies():
+@pytest.mark.parametrize("resolucao", geo.RESOLUCOES_H3)
+def test_hexagonos_contam_enderecos_e_especies(resolucao):
     tabela, _, _ = enderecos_sinteticos()
-    h = geo.construir_hexagonos(tabela)
+    h = geo.construir_hexagonos(tabela, resolucao)
+    assert set(h["Resolucao"].to_pylist()) == {resolucao}
     assert sum(h["NEnderecos"].to_pylist()) == 4
     assert sum(h["NEspecie1"].to_pylist()) == 3
     assert sum(h["NEspecie2"].to_pylist()) == 1

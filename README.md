@@ -54,7 +54,7 @@ data/
 - **silver:** filtra a distribuidora e acrescenta identificadores, duração, consumidores-hora, hora de início e grupo de causa. Não agrega nem define alvo.
 - **gold:** uma pasta por consumidor dos dados. `analytics` guarda o esquema em estrela e os agregados; `ml` guarda features e rótulos em tabelas separadas, com o alvo definido por configuração; `serving` guarda os arquivos lidos pelo site.
 
-A unidade espacial dos rótulos é o conjunto de unidades consumidoras. Hexágonos H3 (resolução 8) servem de chave comum para integrar endereços do CNEFE, população do Censo e os polígonos dos conjuntos.
+A unidade espacial dos rótulos é o conjunto de unidades consumidoras. Hexágonos H3 (resoluções 8 e 9) servem de chave comum para integrar endereços do CNEFE, população do Censo e os polígonos dos conjuntos. As tabelas por hexágono trazem as duas resoluções, separadas pela coluna `Resolucao`.
 
 ## Uso
 
@@ -91,7 +91,6 @@ Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a ta
 | `silver/populacao_hex` (população e domicílios do Censo por hexágono) | concluída |
 | `silver/clima` (Open-Meteo, `ecmwf_ifs`, 2020 em diante) | concluída |
 | `silver/calendario` (feriados nacionais, estaduais e da capital) | concluída |
-| Comando de download dos dados brutos | a fazer |
 | `gold/analytics` e catálogo DuckDB | a fazer |
 | Análise exploratória | a fazer |
 | `gold/ml`: features, rótulos, baseline e LightGBM | a fazer |
@@ -99,6 +98,7 @@ Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a ta
 | Site com mapa por hora, dashboard e cenário hipotético | a fazer |
 | API FastAPI opcional | a fazer |
 | Execução agendada a cada 6 h, configurável e desativável | a fazer |
+| Comando de download dos dados brutos | a fazer |
 | Resultados no README e release da versão 2 | a fazer |
 
 ## Modelagem prevista
