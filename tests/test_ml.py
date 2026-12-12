@@ -127,3 +127,8 @@ def test_avaliar_reconhece_o_sinal_do_clima(tmp_path):
     m = {r["estimador"]: r for r in linhas}
     assert m["com_clima"]["desvio_poisson"] < 0.8 * m["sem_clima"]["desvio_poisson"]
     assert (tmp_path / "avaliacao" / "ocorrencias_vv" / "calibracao.parquet").exists()
+
+
+def test_fator_nivel():
+    assert avaliacao.fator_nivel(np.array([2.0, 4.0]), np.array([1.0, 2.0])) == 2.0
+    assert avaliacao.fator_nivel(np.array([0.0]), np.array([0.5])) == 1.0

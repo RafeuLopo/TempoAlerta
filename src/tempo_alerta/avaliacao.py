@@ -10,6 +10,11 @@ mesmas linhas:
 A taxa histórica do conjunto usada como feature é calculada apenas com o treino da dobra. Os
 hiperparâmetros são fixos; nenhum é ajustado nos anos de teste.
 
+As três previsões passam por um ajuste de nível: são multiplicadas pela razão entre o
+observado e o previsto nos últimos `MESES_NIVEL` meses do treino, o que acompanha a mudança
+da frequência de interrupções ao longo dos anos. O fator não usa o ano de teste e é gravado em
+`fator_nivel`; `total_sem_ajuste` é a razão entre previsto e observado antes dele.
+
 A saída fica em `gold/ml/avaliacao`: `metricas.parquet` (uma linha por alvo, dobra e
 estimador), `dias.parquet` (soma diária observada e prevista) e `calibracao.parquet`
 (observado e previsto por faixa de risco). As três são regravadas ao fim de cada dobra, e as
@@ -51,6 +56,7 @@ PARAMETROS = {
     "verbosity": -1,
 }
 RODADAS = 600
+MESES_NIVEL = 12
 FAIXAS_RISCO = (0.0, 0.5, 0.8, 0.9, 0.95, 0.99, 0.999, 1.0)
 
 
@@ -68,6 +74,13 @@ def captura_no_topo(y: np.ndarray, previsto: np.ndarray, fracao: float) -> float
     n = max(1, int(round(len(y) * fracao)))
     topo = np.argpartition(previsto, -n)[-n:]
     return float(y[topo].sum() / total)
+
+
+def fator_nivel(y: np.ndarray, previsto: np.ndarray) -> float:
+    """Razão entre o total observado e o previsto; 1 quando não há o que comparar."""
+    if y.sum() == 0 or previsto.sum() == 0:
+        return 1.0
+    return float(y.sum() / previsto.sum())
 
 
 def climatologia(
@@ -158,6 +171,9 @@ def avaliar(
         treino, teste = ano < ano_teste, ano == ano_teste
         taxa, prev_clim = climatologia(conjunto, mes, hora_do_dia, y, treino)
         X[:, -1] = taxa[conjunto]
+        fim_treino = hora[treino].max()
+        recentes = treino & (hora > fim_treino - np.timedelta64(round(MESES_NIVEL * 30.4375), "D"))
+        fatores = {"climatologia": fator_nivel(y[recentes], prev_clim[recentes])}
         previsoes = {"climatologia": prev_clim[teste]}
         for estimador, colunas in conjuntos_de_features.items():
             dados = lgb.Dataset(
@@ -169,6 +185,7 @@ def avaliar(
             barra.set_description(f"{ano_teste} {estimador}")
             modelo = lgb.train(params, dados, num_boost_round=rodadas, callbacks=[avancar])
             previsoes[estimador] = modelo.predict(X[np.ix_(teste, colunas)])
+            fatores[estimador] = fator_nivel(y[recentes], modelo.predict(X[np.ix_(recentes, colunas)]))
             if estimador == "com_clima":
                 destino = ml_dir / "modelos"
                 destino.mkdir(parents=True, exist_ok=True)
@@ -177,7 +194,8 @@ def avaliar(
         y_teste = y[teste]
         dias_unicos, indice_dia = np.unique(dia[teste], return_inverse=True)
         observado_dia = np.bincount(indice_dia, weights=y_teste)
-        for estimador, previsto in previsoes.items():
+        for estimador, sem_ajuste in previsoes.items():
+            previsto = sem_ajuste * fatores[estimador]
             previsto_dia = np.bincount(indice_dia, weights=previsto)
             linhas_metricas.append(
                 {
@@ -185,6 +203,8 @@ def avaliar(
                     "ano_teste": ano_teste,
                     "estimador": estimador,
                     **metricas(y_teste, previsto),
+                    "fator_nivel": fatores[estimador],
+                    "total_sem_ajuste": float(sem_ajuste.sum() / y_teste.sum()),
                     "correlacao_diaria": float(np.corrcoef(observado_dia, previsto_dia)[0, 1]),
                 }
             )
