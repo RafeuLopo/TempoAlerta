@@ -55,6 +55,7 @@ python -m pytest
 
 python -m tempo_alerta bronze
 python -m tempo_alerta silver --agente ELETROPAULO
+python -m tempo_alerta silver-geo
 ```
 
 Os arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de download manual acima. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
@@ -67,7 +68,8 @@ Os arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de
 | Dados brutos da ANEEL e do IBGE | concluída (download manual) |
 | Camada `bronze` das interrupções | concluída |
 | `silver/eventos` | concluída |
-| `silver`: conjuntos, endereços, hexágonos e `conjunto_hex` | em andamento |
+| `silver`: `conjuntos`, `enderecos`, `hexagonos` e `conjunto_hex` | concluída, sem população do Censo |
+| População do Censo por hexágono | a fazer |
 | Clima histórico do Open-Meteo e feriados | a fazer |
 | `silver`: `clima` e `calendario` | a fazer |
 | Comando de download dos dados brutos | a fazer |

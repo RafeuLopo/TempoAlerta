@@ -6,7 +6,7 @@ import argparse
 import os
 from pathlib import Path
 
-from tempo_alerta import bronze, silver
+from tempo_alerta import bronze, silver, silver_geo
 
 
 def data_dir() -> Path:
@@ -25,6 +25,10 @@ def main(argv: list[str] | None = None) -> int:
     sv = etapas.add_parser("silver", help="bronze -> silver (eventos de uma distribuidora)")
     sv.add_argument("--agente", default="ELETROPAULO", help="SigAgente da distribuidora")
 
+    etapas.add_parser(
+        "silver-geo", help="CNEFE e geodatabase -> conjuntos, endereços, hexágonos e conjunto_hex"
+    )
+
     args = parser.parse_args(argv)
     base = data_dir()
     if args.etapa == "bronze":
@@ -40,5 +44,8 @@ def main(argv: list[str] | None = None) -> int:
             )
     elif args.etapa == "silver":
         resumo = silver.build_eventos(base / "bronze" / "interrupcoes", base / "silver", args.agente)
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "silver-geo":
+        resumo = silver_geo.build_geo(base / "raw", base / "silver")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     return 0
