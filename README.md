@@ -25,7 +25,7 @@ Cada arquivo vai para o caminho indicado, relativo a `data/raw/`:
 | CNEFE 2022, um arquivo por município | [ftp.ibge.gov.br](https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/Censo_Demografico_2022/Arquivos_CNEFE/CSV/Municipio/35_SP/) | `ibge/cnefe/` |
 | Malha de setores, SP | [geoftp.ibge.gov.br](https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/setores/gpkg/UF/SP/) | `ibge/setores/SP_setores_CD2022.gpkg` |
 | Agregados do Censo por setor | [ftp.ibge.gov.br](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/Agregados_por_Setor_csv/) | `ibge/agregados/` |
-| Clima e previsão | [open-meteo.com](https://open-meteo.com/en/docs/historical-forecast-api) | obtido pela API, sem arquivo manual |
+| Clima e previsão | [open-meteo.com](https://open-meteo.com/en/docs/historical-forecast-api) | obtido pela API (`clima-baixar`), em `raw/openmeteo/ecmwf_ifs/`; sem arquivo manual |
 
 Baixe o CNEFE de todo município que tenha ao menos um setor censitário com centroide dentro de um polígono de conjunto: os 24 municípios da área da Eletropaulo e 12 vizinhos tocados pelas bordas (Aracariguama, Cabreúva, Caieiras, Ferraz de Vasconcelos, Guarulhos, Ibiúna, Itanhaém, Itaquaquecetuba, Jundiaí, Miracatu, Pedro de Toledo e São Roque). O comando `silver-geo` interrompe a execução e lista os municípios cujo arquivo estiver faltando.
 
@@ -67,9 +67,17 @@ python -m pytest
 python -m tempo_alerta bronze
 python -m tempo_alerta silver --agente ELETROPAULO
 python -m tempo_alerta silver-geo
+python -m tempo_alerta silver-censo
+python -m tempo_alerta silver-calendario
+
+python -m tempo_alerta clima-pontos
+python -m tempo_alerta clima-baixar
+python -m tempo_alerta silver-clima
 ```
 
-Os arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de download manual acima. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
+`clima-baixar` consulta o Open-Meteo respeitando os limites do plano gratuito (600 chamadas por minuto, 5.000 por hora e 10.000 por dia); ao esgotar o orçamento diário ele para, e a execução seguinte retoma do ponto onde parou. `--simular` lista o que falta e o custo estimado, e `--limite N` restringe o número de requisições. `clima-pontos --municipio 3550308` restringe aos conjuntos cujo município predominante é São Paulo.
+
+Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de download manual acima. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
 
 ## Roteiro
 
@@ -79,10 +87,10 @@ Os arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de
 | Dados brutos da ANEEL e do IBGE | concluída (download manual) |
 | Camada `bronze` das interrupções | concluída |
 | `silver/eventos` | concluída |
-| `silver`: `conjuntos`, `enderecos`, `hexagonos` e `conjunto_hex` | concluída, sem população do Censo |
-| População do Censo por hexágono | a fazer |
-| Clima histórico do Open-Meteo e feriados | a fazer |
-| `silver`: `clima` e `calendario` | a fazer |
+| `silver`: `conjuntos`, `enderecos`, `hexagonos` e `conjunto_hex` | concluída |
+| `silver/populacao_hex` (população e domicílios do Censo por hexágono) | concluída |
+| `silver/clima` (Open-Meteo, `ecmwf_ifs`, 2020 em diante) | implementada; carga inicial a executar |
+| `silver/calendario` (feriados nacionais, estaduais e da capital) | concluída |
 | Comando de download dos dados brutos | a fazer |
 | `gold/analytics` e catálogo DuckDB | a fazer |
 | Análise exploratória | a fazer |

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
-from tempo_alerta import bronze, silver, silver_geo
+import pyarrow.parquet as pq
+
+from tempo_alerta import bronze, calendario, censo, clima, silver, silver_clima, silver_geo
 
 
 def data_dir() -> Path:
@@ -29,6 +32,23 @@ def main(argv: list[str] | None = None) -> int:
         "silver-geo", help="CNEFE e geodatabase -> conjuntos, endereços, hexágonos e conjunto_hex"
     )
 
+    etapas.add_parser("silver-censo", help="agregados do Censo -> população por hexágono")
+
+    ca = etapas.add_parser("silver-calendario", help="calendário diário com feriados de São Paulo")
+    ca.add_argument("--de", type=int, default=2020, help="ano inicial")
+    ca.add_argument("--ate", type=int, help="ano final (padrão: ano seguinte ao atual)")
+
+    cp = etapas.add_parser("clima-pontos", help="liga cada conjunto a um ponto da grade de clima")
+    cp.add_argument(
+        "--municipio", help="código IBGE do município predominante, para restringir os conjuntos"
+    )
+
+    cb = etapas.add_parser("clima-baixar", help="baixa o histórico do Open-Meteo para os pontos")
+    cb.add_argument("--limite", type=int, help="número máximo de requisições nesta execução")
+    cb.add_argument("--simular", action="store_true", help="só lista o que falta e o custo")
+
+    etapas.add_parser("silver-clima", help="raw do Open-Meteo -> silver/clima")
+
     args = parser.parse_args(argv)
     base = data_dir()
     if args.etapa == "bronze":
@@ -47,5 +67,30 @@ def main(argv: list[str] | None = None) -> int:
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     elif args.etapa == "silver-geo":
         resumo = silver_geo.build_geo(base / "raw", base / "silver")
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "silver-censo":
+        resumo = censo.build_censo(base / "raw", base / "silver")
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "silver-calendario":
+        ate = args.ate or datetime.now(timezone.utc).year + 1
+        resumo = calendario.build_calendario(base / "silver", args.de, ate)
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "clima-pontos":
+        resumo = clima.gravar_pontos(
+            base / "silver" / "conjuntos" / "part-0.parquet", base / "silver", args.municipio
+        )
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "clima-baixar":
+        pontos = pq.read_table(base / "silver" / "clima_pontos" / "part-0.parquet")
+        raw = base / "raw" / "openmeteo" / clima.MODELO
+        tarefas = clima.planejar(clima.pontos_distintos(pontos), raw, clima.ultimo_dia_disponivel())
+        if args.simular:
+            print(f"requisicoes={len(tarefas)} chamadas_estimadas={round(len(tarefas) * 36.6)}")
+        else:
+            resumo = clima.baixar(tarefas, raw / "_uso.txt", limite=args.limite)
+            print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "silver-clima":
+        raw = base / "raw" / "openmeteo" / clima.MODELO
+        resumo = silver_clima.build_clima(raw, base / "silver")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     return 0
