@@ -89,7 +89,7 @@ Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a ta
 | `silver/eventos` | concluída |
 | `silver`: `conjuntos`, `enderecos`, `hexagonos` e `conjunto_hex` | concluída |
 | `silver/populacao_hex` (população e domicílios do Censo por hexágono) | concluída |
-| `silver/clima` (Open-Meteo, `ecmwf_ifs`, 2020 em diante) | implementada; carga inicial a executar |
+| `silver/clima` (Open-Meteo, `ecmwf_ifs`, 2020 em diante) | concluída |
 | `silver/calendario` (feriados nacionais, estaduais e da capital) | concluída |
 | Comando de download dos dados brutos | a fazer |
 | `gold/analytics` e catálogo DuckDB | a fazer |
