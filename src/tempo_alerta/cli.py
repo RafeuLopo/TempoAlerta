@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from tempo_alerta import bronze, calendario, censo, clima, silver, silver_clima, silver_geo
+from tempo_alerta import analytics, bronze, calendario, censo, clima, silver, silver_clima, silver_geo
 
 
 def data_dir() -> Path:
@@ -48,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     cb.add_argument("--simular", action="store_true", help="só lista o que falta e o custo")
 
     etapas.add_parser("silver-clima", help="raw do Open-Meteo -> silver/clima")
+
+    etapas.add_parser("gold-analytics", help="silver -> gold/analytics e catálogo DuckDB")
 
     args = parser.parse_args(argv)
     base = data_dir()
@@ -92,5 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.etapa == "silver-clima":
         raw = base / "raw" / "openmeteo" / clima.MODELO
         resumo = silver_clima.build_clima(raw, base / "silver")
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "gold-analytics":
+        resumo = analytics.build_analytics(base / "silver", base / "gold")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     return 0

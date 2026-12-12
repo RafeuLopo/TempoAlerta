@@ -99,3 +99,11 @@ def test_distribuir_com_setor_de_valor_nulo_nao_gera_populacao():
     t = censo.distribuir(e, pa.array(["s1"]), ag)
     assert t.to_pylist()[0]["Populacao"] == 0.0
     assert t.to_pylist()[0]["Domicilios"] == 5.0
+
+
+def test_distribuir_por_conjunto_mantem_a_parcela_de_fora_na_linha_nula():
+    e = enderecos(["s1"] * 4, ["h"] * 4, [1, 1, 1, 1]).append_column(
+        "CodConjunto", pa.array(["A", "A", "B", None])
+    )
+    t = censo.distribuir(e, pa.array(["s1"] * 4), agregados([("s1", 80, 40, 36)]), "CodConjunto")
+    assert {r["CodConjunto"]: r["Populacao"] for r in t.to_pylist()} == {"A": 40, "B": 20, None: 20}

@@ -73,7 +73,11 @@ python -m tempo_alerta silver-calendario
 python -m tempo_alerta clima-pontos
 python -m tempo_alerta clima-baixar
 python -m tempo_alerta silver-clima
+
+python -m tempo_alerta gold-analytics
 ```
+
+`gold-analytics` requer o DuckDB (grupo `consulta`, incluído em `dev`). Ele gera `gold/analytics` (fato `fato_interrupcao`, dimensões `dim_conjunto`, `dim_causa` e `dim_tempo`, e os agregados `agg_conjunto_dia_causa` e `agg_mes_causa`) e o catálogo `data/gold/catalogo.duckdb`, com visões nos esquemas `silver` e `analytics`. Os horários das interrupções são locais e o clima é gravado em UTC; a visão `silver.clima_conjunto` entrega o clima de cada conjunto em hora local.
 
 `clima-baixar` consulta o Open-Meteo respeitando os limites do plano gratuito (600 chamadas por minuto, 5.000 por hora e 10.000 por dia); ao esgotar o orçamento diário ele para, e a execução seguinte retoma do ponto onde parou. `--simular` lista o que falta e o custo estimado, e `--limite N` restringe o número de requisições. `clima-pontos --municipio 3550308` restringe aos conjuntos cujo município predominante é São Paulo.
 
@@ -88,10 +92,10 @@ Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a ta
 | Camada `bronze` das interrupções | concluída |
 | `silver/eventos` | concluída |
 | `silver`: `conjuntos`, `enderecos`, `hexagonos` e `conjunto_hex` | concluída |
-| `silver/populacao_hex` (população e domicílios do Censo por hexágono) | concluída |
+| `silver/populacao_hex` e `silver/populacao_conjunto` (população e domicílios do Censo) | concluída |
 | `silver/clima` (Open-Meteo, `ecmwf_ifs`, 2020 em diante) | concluída |
 | `silver/calendario` (feriados nacionais, estaduais e da capital) | concluída |
-| `gold/analytics` e catálogo DuckDB | a fazer |
+| `gold/analytics` e catálogo DuckDB | concluída |
 | Análise exploratória | a fazer |
 | `gold/ml`: features, rótulos, baseline e LightGBM | a fazer |
 | Previsão de até 72 h e `gold/serving` | a fazer |

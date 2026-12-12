@@ -1,15 +1,16 @@
-"""População e domicílios do Censo 2022 por hexágono.
+"""População e domicílios do Censo 2022 por hexágono e por conjunto.
 
 Os agregados do IBGE são por setor censitário. Cada setor distribui seus totais pelos
-hexágonos em proporção aos endereços residenciais do CNEFE (espécies 1 e 2) que ele tem em
-cada hexágono. Endereços cujo código de setor não existe nos agregados (códigos
+destinos (hexágonos ou conjuntos) em proporção aos endereços residenciais do CNEFE
+(espécies 1 e 2) que ele tem em cada um. Endereços cujo código de setor não existe nos agregados (códigos
 preliminares do CNEFE) são reatribuídos ao setor da malha final que os contém.
 
 Colunas dos agregados: v0001 = pessoas residentes, v0002 = domicílios, v0007 = domicílios
 particulares ocupados.
 
 A distribuição é feita em cada resolução H3 de `silver/enderecos`; a coluna `Resolucao`
-identifica a de cada linha, e os totais valem dentro de cada uma.
+identifica a de cada linha, e os totais valem dentro de cada uma. A distribuição por
+conjunto parte do conjunto de cada endereço, sem passar pelos hexágonos.
 """
 
 from __future__ import annotations
@@ -110,13 +111,16 @@ def setor_efetivo(
     return pa.array(valores, pa.string()), reatribuidos
 
 
-def distribuir(enderecos: pa.Table, setor: pa.Array, agregados: pa.Table) -> pa.Table:
-    """Distribui os totais de cada setor pelos hexágonos, proporcionalmente aos endereços.
+def distribuir(
+    enderecos: pa.Table, setor: pa.Array, agregados: pa.Table, chave: str = "Hex"
+) -> pa.Table:
+    """Distribui os totais de cada setor pelos valores de `chave`, proporcionalmente aos endereços.
 
-    `enderecos` tem as colunas `Hex` e `CodEspecie`; `setor` é o setor de cada endereço.
+    `enderecos` tem as colunas `chave` e `CodEspecie`; `setor` é o setor de cada endereço.
+    Endereços com `chave` nula contam no total do setor, e a parcela deles fica na linha nula.
     Em setor sem endereço residencial, o peso passa a ser o conjunto de todos os endereços.
     """
-    base = pa.table({"Setor": setor, "Hex": enderecos["Hex"], "Especie": enderecos["CodEspecie"]})
+    base = pa.table({"Setor": setor, "Hex": enderecos[chave], "Especie": enderecos["CodEspecie"]})
     base = base.filter(pc.is_valid(base["Setor"]))
     residencial = pc.is_in(base["Especie"], value_set=pa.array(ESPECIES_RESIDENCIAIS, pa.int32()))
     base = base.append_column("Res", residencial.cast(pa.int64()))
@@ -148,15 +152,16 @@ def distribuir(enderecos: pa.Table, setor: pa.Array, agregados: pa.Table) -> pa.
     agrupado = agrupado.rename_columns(
         ["Hex" if n == "Hex" else n.removesuffix("_sum") for n in agrupado.column_names]
     )
-    return agrupado.select(["Hex", *MEDIDAS, "NSetores"]).sort_by("Hex")
+    agrupado = agrupado.select(["Hex", *MEDIDAS, "NSetores"]).sort_by("Hex")
+    return agrupado.rename_columns([chave, *MEDIDAS, "NSetores"])
 
 
 def build_censo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
-    """Gera `silver/populacao_hex` a partir de `silver/enderecos` e dos agregados do Censo."""
+    """Gera `silver/populacao_hex` e `silver/populacao_conjunto` a partir de `silver/enderecos` e dos agregados do Censo."""
     agregados = ler_agregados(next((raw_dir / "ibge" / "agregados").glob("*.zip")))
     enderecos = pq.read_table(
         silver_dir / "enderecos" / "part-0.parquet",
-        columns=["CodSetor", *(f"Hex{r}" for r in RESOLUCOES_H3), "CodEspecie", "Latitude", "Longitude"],
+        columns=["CodSetor", *(f"Hex{r}" for r in RESOLUCOES_H3), "CodEspecie", "CodConjunto", "Latitude", "Longitude"],
     )
     codigos, poligonos = ler_malha(next((raw_dir / "ibge" / "setores").glob("*.gpkg")))
     setor, reatribuidos = setor_efetivo(
@@ -171,6 +176,12 @@ def build_censo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
     destino.mkdir(parents=True, exist_ok=True)
     pq.write_table(populacao, destino / "part-0.parquet", compression="zstd")
 
+    conjuntos = distribuir(enderecos, setor, agregados, chave="CodConjunto")
+    conjuntos = conjuntos.filter(pc.is_valid(conjuntos["CodConjunto"]))
+    destino = silver_dir / "populacao_conjunto"
+    destino.mkdir(parents=True, exist_ok=True)
+    pq.write_table(conjuntos, destino / "part-0.parquet", compression="zstd")
+
     usados = set(pc.unique(pc.drop_null(setor)).to_pylist())
     usados_tabela = agregados.filter(pc.is_in(agregados["CodSetor"], value_set=pa.array(sorted(usados))))
     return {
@@ -178,6 +189,8 @@ def build_censo(raw_dir: Path, silver_dir: Path) -> dict[str, int | float]:
         "setores_distribuidos": len(usados),
         "enderecos_reatribuidos_por_posicao": reatribuidos,
         "enderecos_sem_setor": int(pc.sum(pc.is_null(setor).cast(pa.int64())).as_py()),
+        "conjuntos": conjuntos.num_rows,
+        "populacao_nos_conjuntos": round(pc.sum(conjuntos["Populacao"]).as_py()),
         "populacao_dos_setores": int(pc.sum(usados_tabela["Populacao"]).as_py()),
         **{
             f"populacao_nos_hexagonos_res{r}": round(pc.sum(parte["Populacao"]).as_py())
