@@ -6,6 +6,9 @@ continuam nulos.
 
 O `ecmwf_ifs` vai para `silver/clima`; cada modelo alternativo, para `silver/clima_<nome>`,
 com o mesmo formato e só as variáveis baixadas para ele.
+
+As previsões do GFS emitidas dias antes vão para `silver/clima_antecipado`, com uma linha por
+ponto, hora e antecedência em dias; a antecedência 0 é a previsão de curtíssimo prazo.
 """
 
 from __future__ import annotations
@@ -115,6 +118,67 @@ def horas_faltantes(tabela: pa.Table) -> int:
     t = sorted(v.timestamp() for v in tabela["DataHora"].to_pylist())
     esperado = int((t[-1] - t[0]) // 3600) + 1
     return esperado - len(t)
+
+
+PASTAS_ANTECIPADAS = ("previsao_vespera", "previsao_antecipada")
+SUFIXO_ANTECEDENCIA = "_previous_day"
+
+
+def ler_antecipado(arquivo: Path, ponto: str) -> list[pa.Table]:
+    """Uma tabela por antecedência presente no arquivo, validando as unidades."""
+    bruto = carregar_bruto(arquivo)
+    horario = bruto["hourly"]
+    tempos = [
+        int(datetime.fromisoformat(t).replace(tzinfo=timezone.utc).timestamp())
+        for t in horario["time"]
+    ]
+    series: dict[int, dict[str, list]] = {}
+    for chave, valores in horario.items():
+        if chave == "time":
+            continue
+        api, _, dias = chave.partition(SUFIXO_ANTECEDENCIA)
+        nome, esperada, _ = COLUNAS[api]
+        recebida = _normalizar_unidade(bruto["hourly_units"][chave])
+        if recebida != esperada:
+            raise ValueError(f"{arquivo}: unidade de {chave} é {recebida!r}, esperado {esperada!r}")
+        if len(valores) != len(tempos):
+            raise ValueError(f"{arquivo}: série {chave} com tamanho diferente do tempo")
+        series.setdefault(int(dias or 0), {})[nome] = valores
+    n = len(tempos)
+    return [
+        pa.table(
+            {
+                "PontoId": pa.array([ponto] * n, pa.string()),
+                "DataHora": pa.array(tempos, pa.int64()).cast(pa.timestamp("s", tz="UTC")),
+                "AntecedenciaDias": pa.array([dias] * n, pa.int8()),
+                **{
+                    nome: pa.array(colunas[nome], pa.float64()).cast(pa.float32())
+                    for nome, _, _ in COLUNAS.values()
+                    if nome in colunas
+                },
+            }
+        )
+        for dias, colunas in sorted(series.items())
+    ]
+
+
+def build_antecipado(openmeteo_dir: Path, silver_dir: Path) -> dict[str, int]:
+    """Gera `silver/clima_antecipado` a partir das pastas de `PASTAS_ANTECIPADAS`."""
+    partes = [
+        tabela
+        for pasta in PASTAS_ANTECIPADAS
+        for arquivo in sorted((openmeteo_dir / pasta).glob("*.json"))
+        for tabela in ler_antecipado(arquivo, arquivo.stem)
+    ]
+    if not partes:
+        raise FileNotFoundError(f"Nenhuma previsão antecipada em {openmeteo_dir}")
+    tabela = pa.concat_tables(partes).sort_by(
+        [("PontoId", "ascending"), ("AntecedenciaDias", "ascending"), ("DataHora", "ascending")]
+    )
+    destino = silver_dir / "clima_antecipado" / "part-0.parquet"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(tabela, destino, compression="zstd")
+    return {"linhas": tabela.num_rows}
 
 
 def build_clima(raw_dir: Path, silver_dir: Path, modelo: str = MODELO) -> dict[str, int]:

@@ -7,6 +7,8 @@ Só as colunas de `COLUNAS` são lidas. Os indicadores de continuidade das unida
 - Comprimentos vêm de `COMP`, em metros, e são gravados em km.
 - `FracaoMtIso<código>` e `FracaoBtIso<código>` são frações do comprimento por código de isolação
   do condutor (`SEGCON.ISO_FAS_1`), o mesmo código do geodatabase.
+- `Postes` conta os pontos notáveis, exceto as derivações (`TIP_PN = 'DRV'`), que só os
+  geodatabases de 2019 e 2020 registram.
 - Quantidades por consumidor usam as unidades consumidoras de baixa tensão ativas.
 """
 
@@ -25,7 +27,7 @@ COLUNAS = {
     "SSDBT": ("CONJ", "COMP", "TIP_CND"),
     "RAMLIG": ("CONJ", "COMP"),
     "SEGCON": ("COD_ID", "ISO_FAS_1"),
-    "PONNOT": ("CONJ",),
+    "PONNOT": ("CONJ", "TIP_PN"),
     "UNTRMT": ("CONJ", "POT_NOM"),
     "UNSEMT": ("CONJ", "P_N_OPE", "TLCD"),
     "UNSEBT": ("CONJ",),
@@ -34,6 +36,8 @@ COLUNAS = {
     "UGBT_tab": ("CONJ", "POT_INST"),
 }
 CODIGOS_ISOLACAO = ("9", "10", "12")
+# Camada -> nome nos geodatabases de esquema M10 (versões de 2019 e 2020), com as mesmas colunas.
+NOMES_ANTIGOS = {"UNTRMT": "UNTRD"}
 
 Leitor = Callable[[str, tuple[str, ...]], pa.Table]
 
@@ -64,7 +68,7 @@ CONSULTAS = (
     GROUP BY CONJ
     """,
     "SELECT CONJ, sum(COMP) / 1000 AS KmRamal FROM RAMLIG GROUP BY CONJ",
-    "SELECT CONJ, count(*) AS Postes FROM PONNOT GROUP BY CONJ",
+    "SELECT CONJ, count(*) AS Postes FROM PONNOT WHERE TIP_PN IS DISTINCT FROM 'DRV' GROUP BY CONJ",
     """
     SELECT CONJ, count(*) AS Transformadores, sum(POT_NOM) AS PotenciaTrafosKva,
            avg(POT_NOM) AS PotenciaMediaTrafoKva
@@ -126,6 +130,10 @@ def agregar(ler: Leitor) -> pa.Table:
 def ler_geodatabase(arquivo: Path) -> Leitor:
     def ler(camada: str, colunas: tuple[str, ...]) -> pa.Table:
         import pyogrio
+
+        antiga = NOMES_ANTIGOS.get(camada)
+        if antiga and antiga in {nome for nome, _ in pyogrio.list_layers(str(arquivo))}:
+            camada = antiga
 
         disponiveis = set(pyogrio.read_info(str(arquivo), layer=camada)["fields"])
         faltando = [c for c in colunas if c not in disponiveis]

@@ -24,6 +24,7 @@ from tempo_alerta import (
     silver,
     silver_clima,
     silver_geo,
+    silver_obs,
     silver_rede,
 )
 
@@ -67,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
     modelos = [clima.MODELO, *clima.MODELOS_ALTERNATIVOS]
     for sub in (cb, sc):
         sub.add_argument("--modelo", choices=modelos, default=clima.MODELO, help="modelo de previsão")
+
+    etapas.add_parser("silver-observacoes", help="INMET e METAR -> silver/obs_inmet e obs_metar")
 
     etapas.add_parser("gold-analytics", help="silver -> gold/analytics e catálogo DuckDB")
 
@@ -137,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.etapa == "silver-clima":
         raw = base / "raw" / "openmeteo" / args.modelo
         resumo = silver_clima.build_clima(raw, base / "silver", args.modelo)
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "silver-observacoes":
+        resumo = silver_obs.build_observacoes(base / "raw", base / "silver")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     elif args.etapa == "silver-rede":
         silver_rede.build_rede(base / "raw", base / "silver", args.anos)

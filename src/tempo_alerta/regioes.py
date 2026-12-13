@@ -58,7 +58,9 @@ VARIAVEIS_GFS = {"rajada": "VentoRajadaKmh", "vento": "VentoMedioKmh",
 ATUACOES = (5, 10, 20, 40)
 NIVEIS = ("zonas", "area", "sub_regioes", "municipios", "distritos", "conjuntos",
           *(f"atuacao_{k}" for k in ATUACOES))
-FRACAO_MINIMA = 0.005  # parcela dos endereços para uma região entrar na avaliação
+FRACAO_MINIMA = 0.005  # parcela dos endereços para uma região entrar nas métricas
+# Parcela dos endereços de uma região dentro dos conjuntos para ela ter previsão.
+COBERTURA_MINIMA = 0.5
 FATOR_RUIM = 1.5
 MINIMO_RUIM = 5
 PARAMETROS = {
@@ -122,6 +124,36 @@ def pesos(
     contagem = enderecos_rc / np.maximum(total, 1)
     media = enderecos_rc / enderecos_rc.sum(axis=1, keepdims=True)
     return nomes, contagem, media
+
+
+def regioes_atendidas(
+    enderecos: list[tuple], nivel: str, codigos: list[str]
+) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
+    """Como `pesos`, com as regiões que têm previsão e a marca das que entram nas métricas.
+
+    Tem previsão a região com `FRACAO_MINIMA` dos endereços da área ou com `COBERTURA_MINIMA`
+    dos próprios endereços dentro dos conjuntos; só as primeiras entram nas métricas. O segundo
+    critério inclui regiões pequenas inteiramente atendidas e exclui as tocadas só pela borda.
+    """
+    nomes, contagem, media = pesos(enderecos, nivel, codigos, fracao_minima=0)
+    conhecidos = set(codigos)
+    total: dict[str, int] = {}
+    dentro: dict[str, int] = {}
+    for conjunto, municipio, distrito, n in enderecos:
+        nome = nome_da_regiao(nivel, municipio, distrito, conjunto or "")
+        if nome is None:
+            continue
+        total[nome] = total.get(nome, 0) + n
+        if conjunto in conhecidos:
+            dentro[nome] = dentro.get(nome, 0) + n
+    avaliadas = set(pesos(enderecos, nivel, codigos)[0])
+    quais = [
+        i
+        for i, nome in enumerate(nomes)
+        if nome in avaliadas or dentro[nome] >= COBERTURA_MINIMA * total[nome]
+    ]
+    nomes = [nomes[i] for i in quais]
+    return nomes, contagem[quais], media[quais], np.array([n in avaliadas for n in nomes])
 
 
 def agrupar_conjuntos(lat: np.ndarray, lon: np.ndarray, k: int, sorteios: int = 30) -> np.ndarray:
@@ -288,7 +320,7 @@ def montar_entradas(
 
 
 def ler_enderecos(silver_dir: Path, raw_dir: Path) -> list[tuple]:
-    """Linhas (conjunto, município, distrito, endereços) dos endereços dentro de conjuntos."""
+    """Linhas (conjunto, município, distrito, endereços); o conjunto é `None` fora da área."""
     import duckdb
     from pyogrio.raw import read
 
@@ -301,7 +333,7 @@ def ler_enderecos(silver_dir: Path, raw_dir: Path) -> list[tuple]:
     origem = (silver_dir / "enderecos" / "part-0.parquet").resolve().as_posix()
     linhas = duckdb.execute(
         "SELECT CodConjunto, left(CodSetor, 15), count(*) FROM read_parquet(?) "
-        "WHERE CodConjunto IS NOT NULL GROUP BY ALL ORDER BY ALL",
+        "GROUP BY ALL ORDER BY ALL",
         [origem],
     ).fetchall()
     return [(c, *malha.get(s, (None, None)), n) for c, s, n in linhas]
@@ -378,8 +410,12 @@ def avaliar_regioes(
         regiao = {c: f"Região {g + 1:02d}" for c, g in zip(codigos, grupos)}
         linhas = [(c, regiao.get(c), None, n) for c, _, _, n in enderecos]
         nomes, contagem, media = pesos(linhas, "municipios", codigos)
-    else:
+    elif nivel not in NIVEIS_SOMADOS:
         nomes, contagem, media = pesos(enderecos, nivel, codigos)
+    if nivel in NIVEIS_SOMADOS:
+        nomes, contagem, media, avaliada = regioes_atendidas(enderecos, nivel, codigos)
+    else:
+        avaliada = np.ones(len(nomes), bool)
     observado = contagem @ por_conjunto
     n_regioes = len(nomes)
     normal = np.full(observado.shape, np.nan)
@@ -416,7 +452,7 @@ def avaliar_regioes(
         previsto[:, teste] = p
 
         o, habitual = observado[:, teste], normal[:, teste]
-        com_normal = habitual[:, 0] > 0
+        com_normal = (habitual[:, 0] > 0) & avaliada
         ruim = ((o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM))[com_normal]
         k = int(ruim.sum())
         acertos = {}
@@ -427,12 +463,12 @@ def avaliar_regioes(
             {
                 "nivel": nivel,
                 "ano_teste": a,
-                "regioes": n_regioes,
+                "regioes": int(avaliada.sum()),
                 "dias_ruins": k,
                 "frequencia_dias_ruins": float(ruim.mean()),
                 "acerto_modelo": acertos["modelo"],
                 "acerto_rajada": acertos["rajada"],
-                "erro_medio": float(np.abs(p - o).mean()),
+                "erro_medio": float(np.abs(p - o)[avaliada].mean()),
                 "previsto_sobre_observado_nos_dias_ruins": float(
                     p[com_normal][ruim].sum() / o[com_normal][ruim].sum()
                 )
@@ -448,9 +484,10 @@ def avaliar_regioes(
             continue
         ref, teste = ano == a - 1, ano == a
         tem = (normal[:, ref][:, 0] > 0) & (normal[:, teste][:, 0] > 0)
-        o, habitual = observado[np.ix_(tem, ref)], normal[np.ix_(tem, ref)]
+        ajuste = tem & avaliada
+        o, habitual = observado[np.ix_(ajuste, ref)], normal[np.ix_(ajuste, ref)]
         coef = ajustar_chance(
-            previsto[np.ix_(tem, ref)] / habitual, (o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM)
+            previsto[np.ix_(ajuste, ref)] / habitual, (o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM)
         )
         chance[np.ix_(tem, teste)] = chance_de_dia_ruim(
             coef, previsto[np.ix_(tem, teste)] / normal[np.ix_(tem, teste)]

@@ -24,6 +24,18 @@ def test_pesos_repartem_o_conjunto_pelos_enderecos():
     np.testing.assert_allclose(media, [[1 / 7, 6 / 7], [1.0, 0.0]])
 
 
+def test_regioes_atendidas_incluem_as_pequenas_e_excluem_as_de_borda():
+    enderecos = [
+        ("a", "X", "grande", 10_000),
+        ("a", "X", "pequena", 10),
+        ("a", "X", "borda", 10),
+        (None, "X", "borda", 90),
+    ]
+    nomes, _, _, avaliada = regioes.regioes_atendidas(enderecos, "distritos", ["a"])
+    assert nomes == ["X / grande", "X / pequena"]
+    assert avaliada.tolist() == [True, False]
+
+
 def test_media_anterior_nao_usa_o_proprio_dia_nem_os_do_atraso():
     valores = np.array([[1.0, 2.0, 4.0, 8.0, 16.0]])
     np.testing.assert_allclose(

@@ -14,15 +14,15 @@ treinos.
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from tempo_alerta import clima, regioes
+from tempo_alerta import clima, regioes, silver_clima
 
 URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
 ANO = 2026
@@ -94,7 +94,6 @@ def baixar(silver_dir: Path, raw_dir: Path, inicio: str, fim: str) -> int:
 
 def diferencas(
     silver_dir: Path,
-    raw_dir: Path,
     codigos: list[str],
     inicio: np.datetime64,
     horas: int,
@@ -108,21 +107,27 @@ def diferencas(
     ponto_de = {r["CodConjunto"]: r["PontoId"] for r in tabela.to_pylist()}
     delta = {c: np.zeros((len(codigos), horas), np.float32) for c in VARIAVEIS.values()}
     deslocamento = np.timedelta64(regioes.FUSO_HORAS - 1, "h")
-    pasta = next(p for p, hs in PASTAS.items() if antecedencia in hs)
+    previsoes = pq.read_table(
+        silver_dir / "clima_antecipado" / "part-0.parquet",
+        filters=[("AntecedenciaDias", "in", [0, antecedencia])],
+    )
 
-    def ler(nome_pasta: str, ponto: str) -> dict:
-        arquivo = raw_dir / "openmeteo" / nome_pasta / f"{ponto}.json"
-        return json.loads(arquivo.read_text(encoding="utf-8"))["hourly"]
+    def ler(ponto: str, dias: int) -> pa.Table:
+        quais = pc.and_(
+            pc.equal(previsoes["PontoId"], ponto), pc.equal(previsoes["AntecedenciaDias"], dias)
+        )
+        return previsoes.filter(quais)
 
     for i, codigo in enumerate(codigos):
-        curto = ler("previsao_vespera", ponto_de[codigo])
-        antes = curto if pasta == "previsao_vespera" else ler(pasta, ponto_de[codigo])
-        hora = np.array(curto["time"], dtype="datetime64[h]") + deslocamento
+        curto, antes = ler(ponto_de[codigo], 0), ler(ponto_de[codigo], antecedencia)
+        if not curto["DataHora"].equals(antes["DataHora"]):
+            raise ValueError(f"Ponto {ponto_de[codigo]}: horas diferentes entre as antecedências")
+        hora = curto["DataHora"].to_numpy().astype("datetime64[h]") + deslocamento
         k = (hora - inicio).astype(int)
         dentro = (k >= 0) & (k < horas)
         for api, coluna in VARIAVEIS.items():
-            previsto = np.array(antes[f"{api}_previous_day{antecedencia}"], float)
-            d = previsto - np.array(curto[api], float)
+            nome = silver_clima.COLUNAS[api][0]
+            d = antes[nome].to_numpy(zero_copy_only=False) - curto[nome].to_numpy(zero_copy_only=False)
             delta[coluna][i, k[dentro]] = np.nan_to_num(d)[dentro]
     return delta
 
@@ -195,11 +200,12 @@ def avaliar(gold_dir: Path, silver_dir: Path, raw_dir: Path) -> list[dict]:
     por_conjunto = por_conjunto[:, : len(dias) * 24].reshape(len(codigos), len(dias), 24).sum(axis=2)
 
     baixar(silver_dir, raw_dir, f"{ANO - 1}-12-25", str(dias[-1]))
+    silver_clima.build_antecipado(raw_dir / "openmeteo", silver_dir)
     inicio = features["Hora"].to_numpy()[0].astype("datetime64[h]")
     gfs = regioes.ler_gfs(silver_dir, codigos, dias)
     climas_antecipados = {}
     for h in ANTECEDENCIAS:
-        delta = diferencas(silver_dir, raw_dir, codigos, inicio, horas, h)
+        delta = diferencas(silver_dir, codigos, inicio, horas, h)
         gfs_h = dict(gfs)
         for nome in ("rajada", "vento", "chuva"):
             d = delta[nome][:, : len(dias) * 24].reshape(len(codigos), len(dias), 24)

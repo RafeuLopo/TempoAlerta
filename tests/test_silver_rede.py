@@ -12,7 +12,7 @@ CAMADAS = {
     "SSDBT": {"CONJ": ["A"], "COMP": [1000.0], "TIP_CND": ["1"]},
     "RAMLIG": {"CONJ": ["A"], "COMP": [500.0]},
     "SEGCON": {"COD_ID": ["1", "2"], "ISO_FAS_1": ["10", "12"]},
-    "PONNOT": {"CONJ": ["A"] * 10},
+    "PONNOT": {"CONJ": ["A"] * 12, "TIP_PN": ["POS"] * 10 + ["DRV"] * 2},
     "UNTRMT": {"CONJ": ["A", "A"], "POT_NOM": [50.0, 150.0]},
     "UNSEMT": {"CONJ": ["A", "A"], "P_N_OPE": ["A", "F"], "TLCD": ["1", "0"]},
     "UNSEBT": {"CONJ": ["A"]},

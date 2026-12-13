@@ -76,6 +76,9 @@ python -m tempo_alerta clima-baixar
 python -m tempo_alerta silver-clima
 python -m tempo_alerta clima-baixar --modelo gfs_seamless
 python -m tempo_alerta silver-clima --modelo gfs_seamless
+python -m tempo_alerta clima-baixar --modelo icon_seamless
+python -m tempo_alerta silver-clima --modelo icon_seamless
+python -m tempo_alerta silver-observacoes
 
 python -m tempo_alerta gold-analytics
 python -m tempo_alerta gold-ml
@@ -92,13 +95,15 @@ python -m tempo_alerta avaliar-antecedencia
 
 `gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora. `avaliar` testa cada ano de 2023 a 2026 com um modelo treinado nos anos anteriores, compara com a média histórica e com um modelo sem clima, e grava métricas, somas diárias e calibração em `gold/ml/avaliacao`. Requer o grupo `ml`.
 
-`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. As entradas são o clima do dia previsto (ECMWF e GFS) e da véspera, a chuva acumulada em 7 e 30 dias, o calendário e as faltas recentes. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, o modelo é treinado por distrito (ou município, fora dos distritos) e as previsões são somadas. Precisa de `silver/clima_gfs`. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior. Requer os grupos `ml` e `consulta`.
+`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. As entradas são o clima do dia previsto (ECMWF e GFS) e da véspera, a chuva acumulada em 7 e 30 dias, o calendário e as faltas recentes. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, o modelo é treinado por distrito (ou município, fora dos distritos) e as previsões são somadas. Precisa de `silver/clima_gfs`. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, tem previsão a região com a maioria dos endereços dentro da área atendida; as métricas consideram só as que têm ao menos 0,5% dos endereços da área. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior. Requer os grupos `ml` e `consulta`.
 
 `mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 
 `gold-serving` junta as previsões, os avisos, os polígonos das regiões e as métricas em `data/gold/serving`, para o site e a API. Precisa de `avaliar-regioes` executado para todos os níveis.
 
-`avaliar-antecedencia` mede o modelo por região em 2026 de 1 a 3 dias à frente. Na primeira execução baixa do Open-Meteo as previsões do GFS emitidas com essa antecedência; como o ECMWF não guarda as suas, a diferença do GFS é aplicada aos dois.
+`avaliar-antecedencia` mede o modelo por região em 2026 de 1 a 3 dias à frente. Na primeira execução baixa do Open-Meteo as previsões do GFS emitidas com essa antecedência, organizadas em `silver/clima_antecipado`; como o ECMWF não guarda as suas, a diferença do GFS é aplicada aos dois.
+
+`silver-observacoes` grava em `silver/obs_inmet` e `silver/obs_metar` as rajadas medidas nas estações do INMET e nos boletins dos aeroportos, a partir dos arquivos de `data/raw/inmet` e `data/raw/metar`, baixados pelo [notebook 02](notebooks/02_rajadas_modelos_observacoes.ipynb). Essas observações e o ICON servem à comparação das rajadas e não entram no modelo.
 
 `silver-rede` resume a rede elétrica de cada conjunto a partir dos geodatabases em `data/raw/aneel/bdgd/` e `bdgd/historico/`, uma versão por ano.
 

@@ -219,6 +219,26 @@ def test_build_clima_particiona_por_ano(tmp_path):
     assert sorted(p.name for p in (silver / "clima").iterdir()) == ["Ano=2020", "Ano=2021"]
 
 
+def test_build_antecipado_separa_uma_linha_por_antecedencia(tmp_path):
+    import pyarrow.parquet as pq
+
+    resposta = {
+        "hourly_units": {"time": "iso8601", "precipitation": "mm", "precipitation_previous_day1": "mm"},
+        "hourly": {
+            "time": ["2026-01-01T00:00", "2026-01-01T01:00"],
+            "precipitation": [1.0, 2.0],
+            "precipitation_previous_day1": [3.0, None],
+        },
+    }
+    gravar(tmp_path / "openmeteo" / "previsao_vespera", "p1.json", resposta)
+    silver = tmp_path / "silver"
+    assert silver_clima.build_antecipado(tmp_path / "openmeteo", silver) == {"linhas": 4}
+    linhas = pq.read_table(silver / "clima_antecipado" / "part-0.parquet").to_pylist()
+    assert [(r["AntecedenciaDias"], r["PrecipitacaoMm"]) for r in linhas] == [
+        (0, 1.0), (0, 2.0), (1, 3.0), (1, None)
+    ]
+
+
 def test_modelo_alternativo_pede_suas_variaveis_e_gera_tabela_propria(tmp_path):
     pontos = [("p1", -23.5, -46.6)]
     raw, silver = tmp_path / "raw", tmp_path / "silver"

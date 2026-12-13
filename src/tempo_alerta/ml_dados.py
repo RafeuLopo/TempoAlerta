@@ -25,8 +25,8 @@ Três grupos de features derivam da própria previsão:
   exceto nas últimas três do horizonte;
 - área (`_area`): máximo e média entre todos os conjuntos na mesma hora.
 
-Quando `silver/clima_gfs` ou `silver/clima_icon` existem, rajada, vento, chuva e CAPE desses
-modelos entram como colunas `gfs_*` e `icon_*`, nulas onde o modelo não tem dado.
+Quando `silver/clima_gfs` existe, rajada, vento, chuva e CAPE desse modelo entram como colunas
+`gfs_*`, nulas onde o modelo não tem dado.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ FUSO = "America/Sao_Paulo"
 INICIO = "2020-01-01"
 GRUPOS_VV = ("VENTO", "VEGETACAO")
 GRUPOS_CLIMA = (*GRUPOS_VV, "DESCARGA_ATMOSFERICA")
-MODELOS_ALTERNATIVOS = ("gfs", "icon")
+MODELOS_ALTERNATIVOS = ("gfs",)
 
 _CENTRADA = "PARTITION BY CodConjunto ORDER BY HoraClima ROWS BETWEEN 3 PRECEDING AND 3 FOLLOWING"
 
