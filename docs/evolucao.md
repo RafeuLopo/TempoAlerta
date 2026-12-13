@@ -73,6 +73,7 @@ Os resultados por ano e para até três dias de antecedência estão no [README]
 | Chance calibrada com todos os anos anteriores | sem melhora |
 | Média com os objetivos Tweedie e binomial negativa | sem melhora |
 | Treino conjunto das divisões | sem melhora |
+| Mais entradas derivadas do mesmo clima (pressão, temperatura, direção e duração do vento), em zonas, 2023 a 2025 | diferença dentro da variação do acerto |
 | Faixa superior para o número de faltas | cobre 92% a 96% dos dias, mas só cerca de metade a dois terços dos dias ruins em zonas |
 
 ### Limites conhecidos

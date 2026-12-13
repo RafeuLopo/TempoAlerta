@@ -206,6 +206,8 @@ Limites:
 - as entradas foram escolhidas olhando os resultados de 2023 a 2026, então o teste sem essa influência são os meses posteriores a setembro de 2026;
 - o modelo usa faltas recentes, e os arquivos públicos da ANEEL chegam com mais de um mês de atraso; num produto, elas viriam da própria distribuidora.
 
+O processo, os erros por situação e as demais limitações estão em [docs/modelo.md](docs/modelo.md).
+
 ## Roteiro
 
 | Etapa | Estado |
