@@ -16,6 +16,7 @@ from tempo_alerta import (
     calendario,
     censo,
     clima,
+    mapa_regioes,
     ml_dados,
     regioes,
     silver,
@@ -77,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
     ar.add_argument(
         "--atraso", type=int, default=2, help="dias entre a última falta conhecida e o dia previsto"
     )
+
+    etapas.add_parser("mapa-regioes", help="página com o mapa das previsões por região")
 
     rd = etapas.add_parser("silver-rede", help="geodatabases -> características da rede por conjunto")
     rd.add_argument("--anos", type=int, nargs="*", help="restringe às versões dos anos informados")
@@ -146,4 +149,8 @@ def main(argv: list[str] | None = None) -> int:
             base / "gold", base / "silver", base / "raw", args.nivel, args.atraso
         ):
             print(" ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in linha.items()))
+    elif args.etapa == "mapa-regioes":
+        saida = base / "prototipos" / "regioes.html"
+        resumo = mapa_regioes.gerar_mapa(base, saida)
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()), f"saida={saida}")
     return 0

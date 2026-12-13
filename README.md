@@ -81,6 +81,7 @@ python -m tempo_alerta gold-analytics
 python -m tempo_alerta gold-ml
 python -m tempo_alerta avaliar --alvo ocorrencias_vv
 python -m tempo_alerta avaliar-regioes --nivel zonas
+python -m tempo_alerta mapa-regioes
 ```
 
 `gold-analytics` requer o DuckDB (grupo `consulta`, incluído em `dev`). Ele gera `gold/analytics` (fato `fato_interrupcao`, dimensões `dim_conjunto`, `dim_causa` e `dim_tempo`, e os agregados `agg_conjunto_dia_causa` e `agg_mes_causa`) e o catálogo `data/gold/catalogo.duckdb`, com visões nos esquemas `silver` e `analytics`. Os horários das interrupções são locais e o clima é gravado em UTC; a visão `silver.clima_conjunto` entrega o clima de cada conjunto em hora local.
@@ -88,6 +89,8 @@ python -m tempo_alerta avaliar-regioes --nivel zonas
 `gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora. `avaliar` testa cada ano de 2023 a 2026 com um modelo treinado nos anos anteriores, compara com a média histórica e com um modelo sem clima, e grava métricas, somas diárias e calibração em `gold/ml/avaliacao`. Requer o grupo `ml`.
 
 `avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. Requer os grupos `ml` e `consulta`.
+
+`mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 
 `silver-rede` resume a rede elétrica de cada conjunto a partir dos geodatabases em `data/raw/aneel/bdgd/` e `bdgd/historico/`, uma versão por ano.
 

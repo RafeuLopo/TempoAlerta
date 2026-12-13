@@ -1,0 +1,46 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo &amp; Alerta: regiões</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>body{margin:0;font:14px system-ui;display:flex;height:100vh}#mapa{flex:1}aside{width:380px;overflow:auto;padding:14px;box-sizing:border-box}
+table{border-collapse:collapse;width:100%}td,th{padding:4px;border-bottom:1px solid #ddd;text-align:right}td:first-child,th:first-child{text-align:left}
+tr.al{font-weight:700;background:#fde8e4}button,input{font:inherit;padding:4px 8px}button.on{background:#222;color:#fff}
+.leg i{display:inline-block;width:14px;height:14px;vertical-align:middle;margin:0 4px 0 10px}.rot{background:none;border:0;box-shadow:none;font-weight:700;text-align:center}
+@media(max-width:800px){body{flex-direction:column}aside{width:100%;height:50vh}}</style>
+<div id="mapa"></div><aside><h2>Faltas de luz por região</h2>
+<p><label>Divisão <select id="nivel"></select></label></p>
+<p><input type="date" id="data"> <button id="ant">◀</button> <button id="prox">▶</button></p>
+<p><button id="bPrev" class="on">Previsto</button> <button id="bObs">O que aconteceu</button></p>
+<p class="leg">Vezes o normal:<i style="background:#fee5d9"></i>&lt;1<i style="background:#fcae91"></i>1–1,25<i style="background:#fb6a4a"></i>1,25–1,5<i style="background:#cb181d"></i>≥1,5</p>
+<p>Contorno preto: alerta.</p><table id="tab"></table><h3>O modelo neste nível</h3><table id="mod"></table>
+<h3>Acerto dos alertas em 2024</h3><p id="total"></p><table id="ac"></table>
+<p><small>Dados de 2024. Modelo por região e dia, com as faltas registradas até a antevéspera. O tempo usado é o da previsão de curtíssimo prazo (não a da véspera). "O que aconteceu" reparte as faltas de cada conjunto entre as regiões pela proporção de endereços, portanto é uma estimativa nas divisas. Normal: média diária dos 12 meses anteriores. Dia ruim: 1,5 vez o normal da região e ao menos 5 faltas.</small></p></aside>
+<script>const D=__DADOS__;
+const mapa=L.map('mapa');L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles © Esri'}).addTo(mapa);
+const $=id=>document.getElementById(id);let dia=0,modo='prev',N=D.niveis[0],F=[],camada=null;
+const cor=r=>r>=1.5?'#cb181d':r>=1.25?'#fb6a4a':r>=1?'#fcae91':'#fee5d9';
+function nivel(k){N=D.niveis[k];F=N.geo.features.map(f=>f.properties);const fixo=F.length<=12;
+ if(camada)camada.remove();
+ camada=L.geoJSON(N.geo,{onEachFeature:(f,l)=>l.bindTooltip(f.properties.nome,{permanent:fixo,sticky:!fixo,direction:fixo?'center':'auto',className:fixo?'rot':''})}).addTo(mapa);
+ mapa.fitBounds(camada.getBounds());
+ $('ac').innerHTML='<tr><th>Região</th><th>Alertas</th><th>Confirmados</th><th>Dias ruins</th></tr>'+F.map(p=>`<tr><td>${p.nome}</td><td>${p.alertas}</td><td>${p.alertas?Math.round(100*p.certos/p.alertas)+'%':'-'}</td><td>${p.ruins}</td></tr>`).join('');
+ const t=F.reduce((s,p)=>[s[0]+p.alertas,s[1]+p.certos],[0,0]);
+ $('total').textContent=t[0]?`Neste nível: ${t[0]} alertas, ${Math.round(100*t[1]/t[0])}% confirmados.`:'Sem alertas neste nível.';
+ const pc=x=>Math.round(100*x)+'%',M=N.metricas;
+ $('mod').innerHTML='<tr><th></th>'+M.map(m=>`<th>${m.ano_teste}</th>`).join('')+'</tr>'+[['Dias ruins que ocorrem',m=>pc(m.frequencia_dias_ruins)],['Alertas do modelo que acertam',m=>pc(m.acerto_modelo)],['Alertas só pela rajada',m=>pc(m.acerto_rajada)],['Erro médio (faltas por dia)',m=>m.erro_medio.toFixed(1)],['Previsto nos dias ruins, do real',m=>pc(m.previsto_sobre_observado_nos_dias_ruins)]].map(([t,f])=>`<tr><td>${t}</td>${M.map(m=>`<td>${f(m)}</td>`).join('')}</tr>`).join('');
+ desenha()}
+function desenha(){
+ const v=N[modo],al=p=>v[p.i][dia]>=(modo==='prev'?N.limiar:1.5)*p.normal&&(modo==='prev'||v[p.i][dia]>=5);
+ camada.setStyle(f=>{const p=f.properties;return{fillColor:cor(v[p.i][dia]/p.normal),fillOpacity:.75,color:al(p)?'#000':'#fff',weight:al(p)?2.5:1}});
+ camada.eachLayer(l=>{if(al(l.feature.properties))l.bringToFront()});
+ $('tab').innerHTML='<tr><th>Região</th><th>Normal</th><th>Previsto</th><th>Real</th></tr>'+F.slice().sort((a,b)=>v[b.i][dia]/b.normal-v[a.i][dia]/a.normal).map(p=>`<tr class="${al(p)?'al':''}"><td>${p.nome}</td><td>${Math.round(p.normal)}</td><td>${N.prev[p.i][dia]}</td><td>${N.obs[p.i][dia]}</td></tr>`).join('');
+ $('data').value=D.datas[dia]}
+$('nivel').innerHTML=D.niveis.map((n,i)=>`<option value="${i}">${n.titulo}</option>`).join('');$('nivel').onchange=e=>nivel(+e.target.value);
+const inp=$('data');inp.min=D.datas[0];inp.max=D.datas[D.datas.length-1];
+inp.onchange=()=>{const i=D.datas.indexOf(inp.value);if(i>=0){dia=i;desenha()}};
+$('ant').onclick=()=>{dia=Math.max(0,dia-1);desenha()};
+$('prox').onclick=()=>{dia=Math.min(D.datas.length-1,dia+1);desenha()};
+for(const[id,k]of[['bPrev','prev'],['bObs','obs']])$(id).onclick=()=>{modo=k;$('bPrev').className=k==='prev'?'on':'';$('bObs').className=k==='obs'?'on':'';desenha()};
+dia=Math.max(0,D.datas.indexOf('2024-10-11'));
+const inicial=Math.max(0,D.niveis.findIndex(n=>'#'+n.chave===location.hash));$('nivel').value=inicial;nivel(inicial);
+</script></html>
