@@ -53,7 +53,7 @@ MUNICIPIOS_POR_SUB_REGIAO = {
 }
 CAPITAL = "São Paulo"
 # Divisões em que cada região é uma união de pares (município, distrito).
-NIVEIS_SOMADOS = ("zonas", "sub_regioes", "municipios", "distritos")
+NIVEIS_SOMADOS = ("area", "zonas", "sub_regioes", "municipios", "distritos")
 # Horário de São Paulo em relação ao UTC, sem horário de verão desde 2019.
 FUSO_HORAS = -3
 VARIAVEIS_GFS = {"rajada": "VentoRajadaKmh", "vento": "VentoMedioKmh",

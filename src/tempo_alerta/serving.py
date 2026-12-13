@@ -32,7 +32,7 @@ from tempo_alerta import regioes
 
 # Os conjuntos de anos anteriores usam códigos que não existem no geodatabase atual.
 ANO_INICIAL_HISTORICO = 2020
-DIVISOES_COM_HISTORICO = ("area", *regioes.NIVEIS_SOMADOS)
+DIVISOES_COM_HISTORICO = regioes.NIVEIS_SOMADOS
 
 
 def avisos(chance: np.ndarray) -> np.ndarray:
