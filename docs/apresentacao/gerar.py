@@ -371,7 +371,7 @@ def paginas(d) -> list[str]:
                f'<div style="width:800px;margin:-14px auto 0">{imagem("mapa")}</div>'),
         pagina("O site: cenário hipotético", "E se a rajada e a chuva daquele dia tivessem sido outras?",
                f'<div style="width:800px;margin:-14px auto 0">{imagem("cenario")}</div>'),
-        pagina("O site: dashboard", "Acertos, erros e calendário de avisos de cada região, ano a ano.",
+        pagina("O site: dashboard", "Onde a falta de luz pesa mais em cada região, em qualquer período.",
                f'<div style="width:800px;margin:-14px auto 0">{imagem("dashboard")}</div>'),
         pagina("Onde o modelo erra", "Ele reconhece melhor a primavera e os episódios amplos que o verão e os eventos localizados.",
                f"""<div class="colunas"><div style="flex:1.4"><h2>Dias ruins detectados por mês</h2>{g["meses"]}</div>

@@ -37,7 +37,7 @@ São usos possíveis, ainda não validados com esses públicos. O modelo indica 
 |---|---|
 | ![Página inicial, com o temporal de 10 de dezembro de 2025](docs/imagens/inicio.png) | ![Mapa do dia com o aviso por região](docs/imagens/mapa.png) |
 | **Cenário hipotético** | **Dashboard** |
-| ![Comparação entre o dia real e um cenário de vento fraco](docs/imagens/cenario.png) | ![Acertos e calendário de avisos de uma região](docs/imagens/dashboard.png) |
+| ![Comparação entre o dia real e um cenário de vento fraco](docs/imagens/cenario.png) | ![Dashboard com o panorama das regiões no ano](docs/imagens/dashboard.png) |
 
 O site também tem os próximos dias, o boletim, os acertos e limites e as páginas sobre o projeto.
 
