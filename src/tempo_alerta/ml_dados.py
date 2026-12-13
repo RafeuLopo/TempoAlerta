@@ -16,6 +16,15 @@ não usar informação posterior a ela; fica nula quando o conjunto não tem reg
 (`VENTO`, `VEGETACAO` e `DESCARGA_ATMOSFERICA`) e `ocorrencias_demais`. As colunas com sufixo
 `_vv` contam só os grupos `VENTO` e `VEGETACAO`.
 
+Três grupos de features derivam da própria previsão:
+
+- sinais de mudança rápida do tempo: variações de 1 a 6 h, razão entre rajada e vento médio e
+  depressão do ponto de orvalho;
+- janela centrada (`_janela`): máximos de três horas antes a três depois, o que tolera erro de
+  horário da previsão. As horas seguintes vêm da previsão, disponível no instante de emissão,
+  exceto nas últimas três do horizonte;
+- área (`_area`): máximo e média entre todos os conjuntos na mesma hora.
+
 Quando `silver/clima_gfs` ou `silver/clima_icon` existem, rajada, vento, chuva e CAPE desses
 modelos entram como colunas `gfs_*` e `icon_*`, nulas onde o modelo não tem dado.
 """
@@ -29,6 +38,8 @@ INICIO = "2020-01-01"
 GRUPOS_VV = ("VENTO", "VEGETACAO")
 GRUPOS_CLIMA = (*GRUPOS_VV, "DESCARGA_ATMOSFERICA")
 MODELOS_ALTERNATIVOS = ("gfs", "icon")
+
+_CENTRADA = "PARTITION BY CodConjunto ORDER BY HoraClima ROWS BETWEEN 3 PRECEDING AND 3 FOLLOWING"
 
 _JANELA = "PARTITION BY CodConjunto ORDER BY HoraClima ROWS BETWEEN {} PRECEDING AND CURRENT ROW"
 
@@ -74,7 +85,19 @@ def _consulta_features(alternativos: list[str]) -> str:
                max(c.VentoRajadaKmh) OVER ({_janela(6)}) AS rajada_6h,
                max(c.VentoRajadaKmh) OVER ({_janela(24)}) AS rajada_24h,
                (c.PressaoNivelMarHpa - lag(c.PressaoNivelMarHpa, 3) OVER w)::FLOAT AS pressao_var_3h,
-               (c.TemperaturaC - lag(c.TemperaturaC, 3) OVER w)::FLOAT AS temperatura_var_3h{colunas_alt}
+               (c.TemperaturaC - lag(c.TemperaturaC, 3) OVER w)::FLOAT AS temperatura_var_3h,
+               (c.PressaoNivelMarHpa - lag(c.PressaoNivelMarHpa, 1) OVER w)::FLOAT AS pressao_var_1h,
+               (c.PressaoNivelMarHpa - lag(c.PressaoNivelMarHpa, 6) OVER w)::FLOAT AS pressao_var_6h,
+               (c.TemperaturaC - lag(c.TemperaturaC, 1) OVER w)::FLOAT AS temperatura_var_1h,
+               (c.VentoRajadaKmh - lag(c.VentoRajadaKmh, 3) OVER w)::FLOAT AS rajada_var_3h,
+               (c.VentoRajadaKmh / greatest(c.VentoMedioKmh, 1))::FLOAT AS razao_rajada_vento,
+               (c.TemperaturaC - c.PontoOrvalhoC)::FLOAT AS depressao_orvalho,
+               max(c.VentoRajadaKmh) OVER ({_CENTRADA}) AS rajada_janela,
+               max(c.PrecipitacaoMm) OVER ({_CENTRADA}) AS chuva_janela,
+               max(c.VentoRajadaKmh) OVER (PARTITION BY c.DataHora) AS rajada_area_max,
+               avg(c.VentoRajadaKmh) OVER (PARTITION BY c.DataHora)::FLOAT AS rajada_area_media,
+               max(c.PrecipitacaoMm) OVER (PARTITION BY c.DataHora) AS chuva_area_max,
+               avg(c.PrecipitacaoMm) OVER (PARTITION BY c.DataHora)::FLOAT AS chuva_area_media{colunas_alt}
         FROM silver.clima c
         JOIN silver.clima_pontos k USING (PontoId){juncoes_alt}
         WINDOW w AS (PARTITION BY k.CodConjunto ORDER BY c.DataHora)

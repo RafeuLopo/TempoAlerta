@@ -99,6 +99,35 @@ def somar_janelas(
     return [np.bincount(indice, weights=v) for v in valores]
 
 
+def condicao_do_tempo(rajada_6h: np.ndarray, chuva_24h: np.ndarray) -> np.ndarray:
+    """Classe de 0 a 11: quatro faixas de rajada máxima em 6 h por três de chuva em 24 h."""
+    return np.digitize(rajada_6h, (30.0, 40.0, 50.0)) * 3 + np.digitize(chuva_24h, (1.0, 10.0))
+
+
+def taxa_por_condicao(
+    conjunto: np.ndarray, condicao: np.ndarray, y: np.ndarray, treino: np.ndarray, peso: float = 500.0
+) -> np.ndarray:
+    """Taxa de cada linha conforme o par (conjunto, condição), estimada nas linhas de `treino`.
+
+    A taxa de um par com poucas horas é puxada para o produto da taxa do conjunto pelo efeito
+    geral da condição, com a força de `peso` horas.
+    """
+    n = int(conjunto.max()) + 1
+    classes = int(condicao.max()) + 1
+    par = conjunto * classes + condicao
+    soma = np.bincount(par[treino], weights=y[treino], minlength=n * classes)
+    horas = np.bincount(par[treino], minlength=n * classes)
+    geral = y[treino].mean()
+    por_conjunto = np.bincount(conjunto[treino], weights=y[treino], minlength=n) / np.maximum(
+        np.bincount(conjunto[treino], minlength=n), 1
+    )
+    efeito = np.bincount(condicao[treino], weights=y[treino], minlength=classes) / np.maximum(
+        np.bincount(condicao[treino], minlength=classes), 1
+    ) / geral
+    base = np.repeat(por_conjunto, classes) * np.tile(efeito, n)
+    return ((soma + peso * base) / (horas + peso))[par]
+
+
 def climatologia(
     conjunto: np.ndarray, mes: np.ndarray, hora: np.ndarray, y: np.ndarray, treino: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -148,6 +177,7 @@ def avaliar(
     salvar_previsoes: bool = False,
     extras=None,
     grupos: int | None = None,
+    sensibilidade: bool = False,
 ) -> list[dict]:
     """Roda as dobras para `alvo` e grava as tabelas em `saida` (padrão: `ml_dir/avaliacao/alvo`).
 
@@ -159,7 +189,8 @@ def avaliar(
     `extras` é uma tabela com `CodConjunto` e colunas numéricas, acrescentadas como features a
     todas as horas do conjunto. Com `grupos`, os conjuntos são divididos nesse número de partes
     e cada parte é prevista por um modelo treinado sem ela e sem a taxa histórica, o que mede a
-    previsão de conjuntos não vistos; a climatologia não é afetada.
+    previsão de conjuntos não vistos; a climatologia não é afetada. Com `sensibilidade`, entra a
+    taxa do conjunto em cada condição de tempo, estimada no treino (ver `taxa_por_condicao`).
     """
     import lightgbm as lgb
     import pyarrow as pa
@@ -182,6 +213,8 @@ def avaliar(
     do_conjunto = [c for c in features.column_names if c not in fora]
     nomes_extras = [] if extras is None else [c for c in extras.column_names if c != "CodConjunto"]
     nomes = do_conjunto + nomes_extras + ["taxa_historica"]
+    if sensibilidade:
+        nomes += ["taxa_na_condicao", "razao_da_condicao"]
     X = np.empty((len(y), len(nomes)), dtype=np.float32)
     for i, nome in enumerate(do_conjunto):
         X[:, i] = pc.cast(features[nome], pa.float32()).to_numpy(zero_copy_only=False)
@@ -198,6 +231,8 @@ def avaliar(
     if grupos:
         sorteio = np.random.default_rng(0).permutation(len(codigos)) % grupos
         parte = sorteio[conjunto]
+    if sensibilidade:
+        condicao = condicao_do_tempo(X[:, nomes.index("rajada_6h")], X[:, nomes.index("chuva_24h")])
     mes = X[:, nomes.index("mes")]
     hora_do_dia = X[:, nomes.index("hora_do_dia")]
     del features, rotulos
@@ -208,9 +243,13 @@ def avaliar(
     }
     conjuntos_de_features = {k: v for k, v in conjuntos_de_features.items() if k in estimadores}
     if grupos:
-        taxa_idx = nomes.index("taxa_historica")
+        do_historico = {
+            nomes.index(n)
+            for n in ("taxa_historica", "taxa_na_condicao", "razao_da_condicao")
+            if n in nomes
+        }
         conjuntos_de_features = {
-            k: [i for i in v if i != taxa_idx] for k, v in conjuntos_de_features.items()
+            k: [i for i in v if i not in do_historico] for k, v in conjuntos_de_features.items()
         }
     params = {**PARAMETROS, **(parametros or {})}
     linhas_metricas, linhas_dias, linhas_calibracao, linhas_janelas = [], [], [], []
@@ -226,7 +265,11 @@ def avaliar(
     for ano_teste in dobras:
         treino, teste = ano < ano_teste, ano == ano_teste
         taxa, prev_clim = climatologia(conjunto, mes, hora_do_dia, y, treino)
-        X[:, -1] = taxa[conjunto]
+        X[:, nomes.index("taxa_historica")] = taxa[conjunto]
+        if sensibilidade:
+            na_condicao = taxa_por_condicao(conjunto, condicao, y, treino)
+            X[:, nomes.index("taxa_na_condicao")] = na_condicao
+            X[:, nomes.index("razao_da_condicao")] = na_condicao / np.maximum(taxa[conjunto], 1e-9)
         fim_treino = hora[treino].max()
         recentes = treino & (hora > fim_treino - np.timedelta64(round(MESES_NIVEL * 30.4375), "D"))
         fatores = {"climatologia": fator_nivel(y[recentes], prev_clim[recentes])}

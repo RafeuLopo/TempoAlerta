@@ -147,3 +147,14 @@ def test_somar_janelas_separa_conjuntos_e_alinha_a_meia_noite():
     assert soma.tolist() == [1.0, 2.0, 4.0]
     (soma,) = avaliacao.somar_janelas(np.array([0, 0, 1]), hora, 6, np.array([1.0, 2.0, 4.0]))
     assert soma.tolist() == [3.0, 4.0]
+
+
+def test_taxa_por_condicao_usa_so_o_treino_e_puxa_para_a_base():
+    conjunto = np.array([0, 0, 0, 0])
+    condicao = np.array([0, 0, 1, 1])
+    y = np.array([0.0, 0.0, 4.0, 100.0])
+    treino = np.array([True, True, True, False])
+    sem_peso = avaliacao.taxa_por_condicao(conjunto, condicao, y, treino, peso=0.0)
+    assert sem_peso.tolist() == [0.0, 0.0, 4.0, 4.0]
+    com_peso = avaliacao.taxa_por_condicao(conjunto, condicao, y, treino, peso=1.0)
+    assert com_peso[2] == pytest.approx((4.0 + 4.0) / 2)

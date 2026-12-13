@@ -15,6 +15,19 @@ from pathlib import Path
 from tempo_alerta import avaliacao
 
 ANOS_SELECAO = (2023, 2024)
+# Grupos de features avaliados em separado sobre a base.
+GRUPOS_DE_FEATURES = {
+    "sinais": (
+        "pressao_var_1h",
+        "pressao_var_6h",
+        "temperatura_var_1h",
+        "rajada_var_3h",
+        "razao_rajada_vento",
+        "depressao_orvalho",
+    ),
+    "janela": ("rajada_janela", "chuva_janela"),
+    "area": ("rajada_area_max", "rajada_area_media", "chuva_area_max", "chuva_area_media"),
+}
 RODADAS = 300
 PARAMETROS = {"learning_rate": 0.04}
 
@@ -27,6 +40,7 @@ def rodar(
     parametros: dict | None = None,
     extras=None,
     grupos: int | None = None,
+    sensibilidade: bool = False,
 ) -> list[dict]:
     """Executa um experimento e devolve as linhas do modelo com clima."""
     import pyarrow as pa
@@ -41,6 +55,7 @@ def rodar(
         parametros={**PARAMETROS, **(parametros or {})},
         extras=extras,
         grupos=grupos,
+        sensibilidade=sensibilidade,
         estimadores=("com_clima",),
         excluir=excluir,
         saida=pasta / nome,
