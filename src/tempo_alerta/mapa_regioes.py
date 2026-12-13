@@ -4,7 +4,8 @@ Lê `gold/ml/avaliacao/regioes/<nivel>/`, gerado por `avaliar-regioes`, e grava 
 com os polígonos de cada divisão, o previsto e o observado por dia em `ANO` e as métricas do
 modelo. A página carrega o Leaflet e o mapa de fundo pela internet.
 
-Há alerta quando a chance de dia ruim é de pelo menos `CHANCE_ALERTA`.
+Há atenção quando a chance de dia ruim é de pelo menos `CHANCE_ATENCAO`, e alerta a partir de
+`CHANCE_ALERTA`.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import shapely
 from tempo_alerta import regioes
 
 ANO = 2026
+CHANCE_ATENCAO = 0.25
 CHANCE_ALERTA = 0.5
 MODELO_HTML = Path(__file__).with_suffix(".html")
 TITULOS = (
@@ -69,7 +71,7 @@ def gerar_mapa(dados: Path, saida: Path) -> dict[str, int]:
                 grupos.setdefault(regioes.nome_da_regiao(nivel, m, d, c), set()).add(i)
         return {r: limpa(shapely.union_all(shapely.make_valid(shapely.from_wkb(np.array([geoms[i] for i in grupos[r]], dtype=object))), grid_size=1e-6)) for r in nomes}
 
-    pacote = {"niveis": [], "corte": CHANCE_ALERTA}
+    pacote = {"niveis": [], "atencao": CHANCE_ATENCAO, "alerta": CHANCE_ALERTA}
     resumo = {}
     for chave, titulo in TITULOS:
         pasta = gold / "ml/avaliacao/regioes" / chave
@@ -84,11 +86,13 @@ def gerar_mapa(dados: Path, saida: Path) -> dict[str, int]:
         chance = col("Chance")[tem][:, b]
         ruim = (o >= regioes.FATOR_RUIM * normal) & (o >= regioes.MINIMO_RUIM)
         alerta, rb = chance >= CHANCE_ALERTA, ruim[:, b]
+        atencao = (chance >= CHANCE_ATENCAO) & ~alerta
         geo = geometrias(chave, nomes)
         feicoes = [{"type": "Feature", "geometry": json.loads(shapely.to_geojson(shapely.set_precision(geo[r], 1e-4))),
                     "properties": {"i": k, "nome": f"{conj[r][0]} ({r})" if chave == "conjuntos" else r,
                                    "normal": round(float(normal[k, b][0]), 1), "alertas": int(alerta[k].sum()),
-                                   "certos": int((alerta[k] & rb[k]).sum()), "ruins": int(rb[k].sum())}} for k, r in enumerate(nomes)]
+                                   "certos": int((alerta[k] & rb[k]).sum()), "ruins": int(rb[k].sum()),
+                                   "atencoes": int(atencao[k].sum()), "atencoes_certas": int((atencao[k] & rb[k]).sum())}} for k, r in enumerate(nomes)]
         pacote["datas"] = [str(d) for d in datas[b]]
         pacote["niveis"].append({"chave": chave, "titulo": titulo, "metricas": pq.read_table(pasta / "metricas.parquet").to_pylist(),
                                  "geo": {"type": "FeatureCollection", "features": feicoes},
