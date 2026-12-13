@@ -19,7 +19,7 @@ import shapely
 
 from tempo_alerta import regioes
 
-ANO = 2024
+ANO = 2026
 MODELO_HTML = Path(__file__).with_suffix(".html")
 TITULOS = (
     ("zonas", "Zonas e sub-regiões"),

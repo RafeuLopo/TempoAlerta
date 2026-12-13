@@ -13,8 +13,8 @@ tr.al{font-weight:700;background:#fde8e4}button,input{font:inherit;padding:4px 8
 <p><button id="bPrev" class="on">Previsto</button> <button id="bObs">O que aconteceu</button></p>
 <p class="leg">Vezes o normal:<i style="background:#fee5d9"></i>&lt;1<i style="background:#fcae91"></i>1–1,25<i style="background:#fb6a4a"></i>1,25–1,5<i style="background:#cb181d"></i>≥1,5</p>
 <p>Contorno preto: alerta.</p><table id="tab"></table><h3>O modelo neste nível</h3><table id="mod"></table>
-<h3>Acerto dos alertas em 2024</h3><p id="total"></p><table id="ac"></table>
-<p><small>Dados de 2024. Modelo por região e dia, com as faltas registradas até a antevéspera. O tempo usado é o da previsão de curtíssimo prazo (não a da véspera). "O que aconteceu" reparte as faltas de cada conjunto entre as regiões pela proporção de endereços, portanto é uma estimativa nas divisas. Normal: média diária dos 12 meses anteriores. Dia ruim: 1,5 vez o normal da região e ao menos 5 faltas.</small></p></aside>
+<h3>Acerto dos alertas em 2026</h3><p id="total"></p><table id="ac"></table>
+<p><small>Dados de 2026, de janeiro a setembro. Modelo por região e dia, com as faltas registradas até a antevéspera. O tempo usado é o da previsão de curtíssimo prazo (não a da véspera). "O que aconteceu" reparte as faltas de cada conjunto entre as regiões pela proporção de endereços, portanto é uma estimativa nas divisas. Normal: média diária dos 12 meses anteriores. Dia ruim: 1,5 vez o normal da região e ao menos 5 faltas.</small></p></aside>
 <script>const D=__DADOS__;
 const mapa=L.map('mapa');L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles © Esri'}).addTo(mapa);
 const $=id=>document.getElementById(id);let dia=0,modo='prev',N=D.niveis[0],F=[],camada=null;
@@ -41,6 +41,6 @@ inp.onchange=()=>{const i=D.datas.indexOf(inp.value);if(i>=0){dia=i;desenha()}};
 $('ant').onclick=()=>{dia=Math.max(0,dia-1);desenha()};
 $('prox').onclick=()=>{dia=Math.min(D.datas.length-1,dia+1);desenha()};
 for(const[id,k]of[['bPrev','prev'],['bObs','obs']])$(id).onclick=()=>{modo=k;$('bPrev').className=k==='prev'?'on':'';$('bObs').className=k==='obs'?'on':'';desenha()};
-dia=Math.max(0,D.datas.indexOf('2024-10-11'));
+dia=Math.max(0,D.datas.length-1);
 const inicial=Math.max(0,D.niveis.findIndex(n=>'#'+n.chave===location.hash));$('nivel').value=inicial;nivel(inicial);
 </script></html>

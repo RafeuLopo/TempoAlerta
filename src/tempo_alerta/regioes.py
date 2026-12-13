@@ -203,7 +203,7 @@ def avaliar_regioes(
     raw_dir: Path,
     nivel: str = "zonas",
     atraso_dias: int = 2,
-    anos: tuple[int, ...] = (2023, 2024),
+    anos: tuple[int, ...] = (2023, 2024, 2025, 2026),
 ) -> list[dict]:
     """Treina em anos anteriores a cada ano de `anos`, avalia nele e grava as previsões.
 
