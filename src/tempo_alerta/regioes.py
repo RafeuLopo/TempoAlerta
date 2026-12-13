@@ -1,0 +1,308 @@
+"""Previsão diária de faltas de luz por região (zonas da capital, sub-regiões, municípios etc.).
+
+Cada região é uma soma ponderada de conjuntos: o peso é a parcela dos endereços do conjunto
+que fica na região, segundo o setor censitário de cada endereço. Nas divisões que cortam
+conjuntos, o observado por região é portanto uma estimativa.
+
+O modelo prevê o número de faltas da região no dia a partir do clima previsto para o dia, do
+calendário e das faltas recentes, como desvio em relação à média dos 365 dias anteriores.
+As faltas usadas como entrada terminam `atraso_dias` antes do dia previsto: com 2, a previsão
+de um dia só depende do que já estava fechado na antevéspera.
+
+Um dia é "ruim" quando a região tem ao menos 1,5 vez a sua média diária do ano anterior e ao
+menos 5 faltas. Os níveis `atuacao_N` dividem os conjuntos em N grupos de vizinhos.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+# Distritos da capital por zona; os não listados são da Zona Leste.
+ZONAS_CAPITAL = {
+    "Centro": "Bela Vista|Bom Retiro|Cambuci|Consolação|Liberdade|República|Santa Cecília|Sé",
+    "Zona Oeste": "Alto de Pinheiros|Barra Funda|Butantã|Itaim Bibi|Jaguara|Jaguaré|Jardim Paulista|"
+    "Lapa|Morumbi|Perdizes|Pinheiros|Raposo Tavares|Rio Pequeno|Vila Leopoldina|Vila Sônia",
+    "Zona Norte": "Anhanguera|Brasilândia|Cachoeirinha|Casa Verde|Freguesia do Ó|Jaraguá|Jaçanã|"
+    "Limão|Mandaqui|Perus|Pirituba|Santana|São Domingos|Tremembé|Tucuruvi|Vila Guilherme|"
+    "Vila Maria|Vila Medeiros",
+    "Zona Sul": "Campo Belo|Campo Grande|Campo Limpo|Capão Redondo|Cidade Ademar|Cidade Dutra|"
+    "Cursino|Grajaú|Ipiranga|Jabaquara|Jardim São Luís|Jardim Ângela|Marsilac|Moema|Parelheiros|"
+    "Pedreira|Sacomã|Santo Amaro|Saúde|Socorro|Vila Andrade|Vila Mariana",
+}
+MUNICIPIOS_POR_SUB_REGIAO = {
+    "ABC": "Santo André|São Bernardo do Campo|São Caetano do Sul|Diadema|Mauá|Ribeirão Pires|"
+    "Rio Grande da Serra",
+    "Grande SP Oeste": "Osasco|Barueri|Carapicuíba|Jandira|Itapevi|Santana de Parnaíba|"
+    "Pirapora do Bom Jesus|Cajamar",
+    "Grande SP Sudoeste": "Cotia|Vargem Grande Paulista|Embu das Artes|Taboão da Serra|"
+    "Itapecerica da Serra|Embu-Guaçu|São Lourenço da Serra|Juquitiba",
+}
+CAPITAL = "São Paulo"
+ATUACOES = (5, 10, 20, 40)
+NIVEIS = ("zonas", "area", "sub_regioes", "municipios", "distritos", "conjuntos",
+          *(f"atuacao_{k}" for k in ATUACOES))
+FRACAO_MINIMA = 0.005  # parcela dos endereços para uma região entrar na avaliação
+FATOR_RUIM = 1.5
+MINIMO_RUIM = 5
+PARAMETROS = {
+    "objective": "poisson",
+    "learning_rate": 0.02,
+    "num_leaves": 15,
+    "min_data_in_leaf": 100,
+    "feature_fraction": 0.8,
+    "lambda_l2": 5.0,
+    "seed": 0,
+    "verbose": -1,
+}
+RODADAS = 600
+_ZONA_DO_DISTRITO = {d: z for z, nomes in ZONAS_CAPITAL.items() for d in nomes.split("|")}
+_SUB_DO_MUNICIPIO = {m: s for s, nomes in MUNICIPIOS_POR_SUB_REGIAO.items() for m in nomes.split("|")}
+
+
+def nome_da_regiao(nivel: str, municipio: str | None, distrito: str | None, conjunto: str) -> str | None:
+    """Região de um endereço no `nivel`, ou `None` se ele não pertence a nenhuma."""
+    if nivel == "conjuntos":
+        return conjunto
+    if nivel == "area":
+        return "Área atendida"
+    if municipio is None:
+        return None
+    if nivel == "municipios":
+        return municipio
+    if nivel == "distritos":
+        return None if distrito is None else f"{municipio} / {distrito}"
+    if nivel == "sub_regioes":
+        return "Capital" if municipio == CAPITAL else _SUB_DO_MUNICIPIO.get(municipio)
+    if nivel == "zonas":
+        if municipio != CAPITAL:
+            return _SUB_DO_MUNICIPIO.get(municipio)
+        return None if distrito is None else _ZONA_DO_DISTRITO.get(distrito, "Zona Leste")
+    raise ValueError(f"Nível desconhecido: {nivel}")
+
+
+def pesos(
+    enderecos: list[tuple], nivel: str, codigos: list[str], fracao_minima: float = FRACAO_MINIMA
+) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Matrizes região × conjunto a partir de linhas (conjunto, município, distrito, endereços).
+
+    Retorna os nomes das regiões, a parcela de cada conjunto que cai na região (para repartir
+    contagens) e a parcela de cada região que vem do conjunto (para médias de clima).
+    """
+    indice = {c: i for i, c in enumerate(codigos)}
+    total = np.zeros(len(codigos))
+    pares: dict[str, np.ndarray] = {}
+    for conjunto, municipio, distrito, n in enderecos:
+        i = indice.get(conjunto)
+        if i is None:
+            continue
+        total[i] += n
+        nome = nome_da_regiao(nivel, municipio, distrito, conjunto)
+        if nome is not None:
+            pares.setdefault(nome, np.zeros(len(codigos)))[i] += n
+    minimo = 0 if nivel == "conjuntos" else fracao_minima * total.sum()
+    nomes = sorted(r for r, v in pares.items() if v.sum() >= minimo)
+    enderecos_rc = np.array([pares[r] for r in nomes])
+    contagem = enderecos_rc / np.maximum(total, 1)
+    media = enderecos_rc / enderecos_rc.sum(axis=1, keepdims=True)
+    return nomes, contagem, media
+
+
+def agrupar_conjuntos(lat: np.ndarray, lon: np.ndarray, k: int, sorteios: int = 30) -> np.ndarray:
+    """Grupo de cada conjunto pelo k-médias das coordenadas, o melhor entre `sorteios` inícios."""
+    pontos = np.stack([lat * 111.0, lon * 102.0], axis=1)  # km por grau na latitude de São Paulo
+    gerador = np.random.default_rng(0)
+    melhor, grupos = np.inf, np.zeros(len(pontos), dtype=int)
+    for _ in range(sorteios):
+        centros = pontos[gerador.choice(len(pontos), k, replace=False)]
+        for _ in range(60):
+            rotulo = ((pontos[:, None] - centros) ** 2).sum(axis=-1).argmin(axis=1)
+            centros = np.array(
+                [pontos[rotulo == i].mean(axis=0) if (rotulo == i).any() else c
+                 for i, c in enumerate(centros)]
+            )
+        erro = ((pontos - centros[rotulo]) ** 2).sum()
+        if erro < melhor:
+            melhor, grupos = erro, rotulo
+    return grupos
+
+
+def media_anterior(valores: np.ndarray, dias: int, atraso: int = 1) -> np.ndarray:
+    """Média de `dias` colunas que terminam `atraso` colunas antes de cada uma; nan sem história."""
+    n = valores.shape[1]
+    acumulado = np.concatenate([np.zeros((len(valores), 1)), np.cumsum(valores, axis=1)], axis=1)
+    saida = np.full(valores.shape, np.nan)
+    inicio = dias + atraso - 1
+    if inicio < n:
+        fim = np.arange(inicio, n) - atraso + 1
+        saida[:, inicio:] = (acumulado[:, fim] - acumulado[:, fim - dias]) / dias
+    return saida
+
+
+def ler_enderecos(silver_dir: Path, raw_dir: Path) -> list[tuple]:
+    """Linhas (conjunto, município, distrito, endereços) dos endereços dentro de conjuntos."""
+    import duckdb
+    from pyogrio.raw import read
+
+    setores = next((raw_dir / "ibge" / "setores").glob("*.gpkg"))
+    meta, _, _, dados = read(
+        str(setores), columns=["CD_SETOR", "NM_MUN", "NM_DIST"], read_geometry=False
+    )
+    campos = dict(zip(meta["fields"], dados))
+    malha = {s: (m, d) for s, m, d in zip(campos["CD_SETOR"], campos["NM_MUN"], campos["NM_DIST"])}
+    origem = (silver_dir / "enderecos" / "part-0.parquet").resolve().as_posix()
+    linhas = duckdb.execute(
+        "SELECT CodConjunto, left(CodSetor, 15), count(*) FROM read_parquet(?) "
+        "WHERE CodConjunto IS NOT NULL GROUP BY ALL ORDER BY ALL",
+        [origem],
+    ).fetchall()
+    return [(c, *malha.get(s, (None, None)), n) for c, s, n in linhas]
+
+
+def _clima_diario(features: pa.Table, forma: tuple[int, int], peso: np.ndarray) -> dict[str, np.ndarray]:
+    """Resumo diário do clima de cada região, como média dos conjuntos ponderada por endereços."""
+    conjuntos, dias = forma
+    saida: dict[str, np.ndarray] = {}
+
+    def horas(coluna: str) -> np.ndarray:
+        h = features[coluna].to_numpy(zero_copy_only=False).astype(np.float32)
+        return np.nan_to_num(h.reshape(conjuntos, -1)[:, : dias * 24].reshape(conjuntos, dias, 24))
+
+    h = horas("rajada")
+    pico = h.max(axis=2)
+    saida["rajada_max"] = peso @ pico
+    saida["rajada_media"] = peso @ h.mean(axis=2)
+    saida["rajada_horas40"] = peso @ (h >= 40).sum(axis=2)
+    saida["rajada_horas50"] = peso @ (h >= 50).sum(axis=2)
+    saida["rajada_tarde"] = peso @ h[:, :, 12:21].max(axis=2)
+    saida["rajada_pico_local"] = np.stack([pico[p > 0].max(axis=0) for p in peso])
+    saida["parte_com_rajada50"] = peso @ (pico >= 50)
+    h = horas("chuva")
+    saida["chuva_soma"] = peso @ h.sum(axis=2)
+    saida["chuva_max"] = peso @ h.max(axis=2)
+    for coluna in ("vento", "chuva_72h", "temperatura", "umidade"):
+        h = horas(coluna)
+        saida[f"{coluna}_max"] = peso @ h.max(axis=2)
+        saida[f"{coluna}_media"] = peso @ h.mean(axis=2)
+    for coluna in ("pressao", "pressao_var_3h"):
+        h = horas(coluna)
+        saida[f"{coluna}_min"] = peso @ h.min(axis=2)
+        saida[f"{coluna}_media"] = peso @ h.mean(axis=2)
+    saida["feriado"] = peso @ horas("feriado").max(axis=2)
+    saida["rajada_area"] = np.tile(saida["rajada_max"].mean(axis=0), (len(peso), 1))
+    saida["chuva_area"] = np.tile(saida["chuva_soma"].mean(axis=0), (len(peso), 1))
+    return saida
+
+
+def avaliar_regioes(
+    gold_dir: Path,
+    silver_dir: Path,
+    raw_dir: Path,
+    nivel: str = "zonas",
+    atraso_dias: int = 2,
+    anos: tuple[int, ...] = (2023, 2024),
+) -> list[dict]:
+    """Treina em anos anteriores a cada ano de `anos`, avalia nele e grava as previsões.
+
+    Saídas em `gold/ml/avaliacao/regioes/<nivel>/`: `previsoes.parquet` (região, data,
+    observado, média do ano anterior e previsto) e `metricas.parquet`.
+    """
+    import lightgbm as lgb
+
+    ml_dir = gold_dir / "ml"
+    colunas = ["CodConjunto", "Hora", "rajada", "vento", "chuva", "chuva_72h", "pressao",
+               "pressao_var_3h", "temperatura", "umidade", "feriado", "latitude", "longitude"]
+    features = pq.read_table(ml_dir / "features" / "part-0.parquet", columns=colunas)
+    rotulos = pq.read_table(ml_dir / "rotulos" / "part-0.parquet", columns=["ocorrencias"])
+    codigos = features["CodConjunto"].unique().to_pylist()
+    horas = features.num_rows // len(codigos)
+    dias = features["Hora"].slice(0, horas // 24 * 24).to_numpy()[::24].astype("datetime64[D]")
+    ano = dias.astype("datetime64[Y]").astype(int) + 1970
+    por_conjunto = rotulos["ocorrencias"].to_numpy().reshape(len(codigos), -1)
+    por_conjunto = por_conjunto[:, : len(dias) * 24].reshape(len(codigos), len(dias), 24).sum(axis=2)
+
+    enderecos = ler_enderecos(silver_dir, raw_dir)
+    if nivel.startswith("atuacao_"):
+        lat, lon = (features[c].to_numpy()[::horas] for c in ("latitude", "longitude"))
+        grupos = agrupar_conjuntos(lat, lon, int(nivel.removeprefix("atuacao_")))
+        regiao = {c: f"Região {g + 1:02d}" for c, g in zip(codigos, grupos)}
+        linhas = [(c, regiao.get(c), None, n) for c, _, _, n in enderecos]
+        nomes, contagem, media = pesos(linhas, "municipios", codigos)
+    else:
+        nomes, contagem, media = pesos(enderecos, nivel, codigos)
+    observado = contagem @ por_conjunto
+    n_regioes = len(nomes)
+    normal = np.full(observado.shape, np.nan)
+    for a in np.unique(ano)[1:]:
+        normal[:, ano == a] = observado[:, ano == a - 1].mean(axis=1, keepdims=True)
+
+    ano_anterior = media_anterior(observado, 365, atraso_dias)
+    entradas = _clima_diario(features, (len(codigos), len(dias)), media)
+    entradas["mes"] = np.tile(dias.astype("datetime64[M]").astype(int) % 12, (n_regioes, 1))
+    entradas["dia_semana"] = np.tile((dias.astype(int) + 3) % 7, (n_regioes, 1))
+    entradas["regiao"] = np.tile(np.arange(n_regioes)[:, None], (1, len(dias)))
+    entradas["normal_365d"] = ano_anterior
+    for n in (1, 7, 30):
+        recentes = media_anterior(observado, n, atraso_dias)
+        entradas[f"faltas_{n}d_sobre_normal"] = recentes / np.maximum(ano_anterior, 0.5)
+    base = np.log(np.maximum(ano_anterior, 0.5))
+    com_historia = ~np.isnan(ano_anterior[0])
+
+    previsto = np.full(observado.shape, np.nan)
+    metricas = []
+    for a in anos:
+        treino, teste = (ano < a) & com_historia, ano == a
+        x = np.stack([v[:, treino].ravel() for v in entradas.values()], axis=1)
+        dados = lgb.Dataset(x, observado[:, treino].ravel(), init_score=base[:, treino].ravel())
+        modelo = lgb.train(PARAMETROS, dados, RODADAS)
+        x = np.stack([v[:, teste].ravel() for v in entradas.values()], axis=1)
+        p = np.exp(modelo.predict(x, raw_score=True) + base[:, teste].ravel())
+        p = p.reshape(n_regioes, -1)
+        previsto[:, teste] = p
+
+        o, habitual = observado[:, teste], normal[:, teste]
+        com_normal = habitual[:, 0] > 0
+        ruim = ((o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM))[com_normal]
+        k = int(ruim.sum())
+        acertos = {}
+        for nome, nota in (("modelo", p), ("rajada", entradas["rajada_max"][:, teste] * habitual)):
+            escolhidos = np.argsort((nota / habitual)[com_normal].ravel(), kind="stable")[-k:]
+            acertos[nome] = float(ruim.ravel()[escolhidos].mean()) if k else float("nan")
+        metricas.append(
+            {
+                "nivel": nivel,
+                "ano_teste": a,
+                "regioes": n_regioes,
+                "dias_ruins": k,
+                "frequencia_dias_ruins": float(ruim.mean()),
+                "acerto_modelo": acertos["modelo"],
+                "acerto_rajada": acertos["rajada"],
+                "erro_medio": float(np.abs(p - o).mean()),
+                "previsto_sobre_observado_nos_dias_ruins": float(
+                    p[com_normal][ruim].sum() / o[com_normal][ruim].sum()
+                )
+                if k
+                else float("nan"),
+            }
+        )
+
+    saida = ml_dir / "avaliacao" / "regioes" / nivel
+    saida.mkdir(parents=True, exist_ok=True)
+    avaliados = np.isin(ano, anos)
+    pq.write_table(
+        pa.table(
+            {
+                "Regiao": np.repeat(np.array(nomes), int(avaliados.sum())),
+                "Data": np.tile(dias[avaliados], n_regioes),
+                "Observado": observado[:, avaliados].ravel(),
+                "Normal": normal[:, avaliados].ravel(),
+                "Previsto": previsto[:, avaliados].ravel(),
+            }
+        ),
+        saida / "previsoes.parquet",
+    )
+    pq.write_table(pa.Table.from_pylist(metricas), saida / "metricas.parquet")
+    return metricas
