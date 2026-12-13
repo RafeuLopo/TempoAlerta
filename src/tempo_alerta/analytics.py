@@ -2,7 +2,8 @@
 
 Tabelas geradas a partir do silver, em `gold/analytics/<nome>/part-0.parquet`:
 
-- `fato_interrupcao`: um registro de interrupção por linha.
+- `fato_interrupcao`: um registro de interrupção por linha. Conjuntos que mudaram de código
+  aparecem com o código atual (`CONJUNTOS_RENOMEADOS`).
 - `dim_conjunto`: conjuntos com área, endereços, população, consumidores ativos e ponto de clima.
 - `dim_causa`: combinações dos quatro níveis do fato gerador e o grupo de causa.
 - `dim_tempo`: uma linha por hora local, do primeiro ao último dia com eventos.
@@ -43,6 +44,14 @@ TABELAS_SILVER = (
     "calendario",
 )
 
+# Código antigo -> código atual de conjuntos renumerados pela distribuidora (Cambuci e Bandeirantes,
+# em 2024). O polígono da BDGD existe só para o código atual.
+CONJUNTOS_RENOMEADOS = {"16574": "17112", "12839": "17111"}
+
+_CODIGO_ATUAL = "CASE e.CodConjUnidadeConsumidora {} ELSE e.CodConjUnidadeConsumidora END".format(
+    " ".join(f"WHEN '{antigo}' THEN '{atual}'" for antigo, atual in CONJUNTOS_RENOMEADOS.items())
+)
+
 _MEDIDAS = """
     count(*) AS NRegistros,
     count(DISTINCT IdOcorrencia) AS NOcorrencias,
@@ -64,7 +73,7 @@ CONSULTAS = {
     "fato_interrupcao": f"""
         SELECT e.IdRegistro,
                e.IdOcorrencia,
-               e.CodConjUnidadeConsumidora AS CodConjunto,
+               {_CODIGO_ATUAL} AS CodConjunto,
                c.IdCausa,
                e.HoraInicio,
                e.DatInicioInterrupcao AS Inicio,

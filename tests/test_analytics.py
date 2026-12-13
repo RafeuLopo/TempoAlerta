@@ -119,3 +119,12 @@ def test_conjunto_ausente_na_dimensao_interrompe(tmp_path):
     silver_sintetico(tmp_path / "silver", conjunto_do_ultimo="Z")
     with pytest.raises(ValueError, match="sem conjunto"):
         analytics.build_analytics(tmp_path / "silver", tmp_path / "gold")
+
+
+def test_conjunto_renumerado_entra_com_o_codigo_atual(tmp_path, monkeypatch):
+    silver_sintetico(tmp_path / "silver", conjunto_do_ultimo="Z")
+    consulta = analytics.CONSULTAS["fato_interrupcao"].replace("WHEN '16574' THEN '17112'", "WHEN 'Z' THEN 'B'")
+    monkeypatch.setitem(analytics.CONSULTAS, "fato_interrupcao", consulta)
+    analytics.build_analytics(tmp_path / "silver", tmp_path / "gold")
+    with duckdb.connect(str(tmp_path / "gold" / "catalogo.duckdb"), read_only=True) as con:
+        assert linhas(con, "SELECT CodConjunto FROM analytics.fato_interrupcao WHERE IdRegistro = 'r3'") == [("B",)]
