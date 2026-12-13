@@ -68,7 +68,7 @@ function projetar(geojson) {
   };
 }
 
-export default function MapaRegioes({ geojson, corDe, dicaDe, rotuloDe, selecionada, aoEscolher }) {
+export default function MapaRegioes({ geojson, corDe, dicaDe, rotuloDe, selecionada, aoEscolher, destacada }) {
   const { altura, regioes } = useMemo(() => projetar(geojson), [geojson]);
   const [dica, setDica] = useState(null);
   const rotulos = rotuloDe && regioes.length <= 10;
@@ -88,6 +88,13 @@ export default function MapaRegioes({ geojson, corDe, dicaDe, rotuloDe, selecion
             onMouseLeave={() => setDica(null)}
           />
         ))}
+        {destacada &&
+          regioes.filter((r) => destacada(r.nome)).map((r) => (
+            <g key={r.nome} className="destaque">
+              <path d={r.d} />
+              <path d={r.d} />
+            </g>
+          ))}
         {escolhida && <path d={escolhida.d} className="contorno" />}
         {rotulos &&
           regioes.map((r) => (

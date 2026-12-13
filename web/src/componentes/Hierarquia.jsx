@@ -79,6 +79,7 @@ export function LegendaDePartes() {
       <li>Menos</li>
       {TONS.map((t) => <li key={t}><i style={{ background: t }} /></li>)}
       <li>Mais faltas acima do habitual</li>
+      <li><i className="em-alerta" />Contorno: em alerta pelo próprio habitual</li>
     </ul>
   );
 }
@@ -144,7 +145,7 @@ export function ListaDeRegioes({ h, regioes, distritos, minimo }) {
   );
 }
 
-/** Lista das partes de uma região, pelas faltas acima do habitual. */
+/** Lista das partes de uma região: as em alerta primeiro e, depois, pelas faltas a mais. */
 export function ListaDePartes({ h, partes, tom }) {
   return (
     <>
@@ -152,13 +153,19 @@ export function ListaDePartes({ h, partes, tom }) {
         <span>Região</span><span>Previsto</span><span>Habitual</span><span>A mais</span>
       </div>
       <ol className="lista">
-        {[...partes].sort((a, b) => b.previsto - b.normal - (a.previsto - a.normal)).map((r) => (
+        {[...partes].sort(
+          (a, b) =>
+            (b.aviso === "alerta") - (a.aviso === "alerta") ||
+            b.previsto - b.normal - (a.previsto - a.normal),
+        ).map((r) => (
           <li key={r.regiao}>
             <button aria-current={r.regiao === h.escolhida} onClick={() => h.escolher(r.regiao)}>
               <i style={{ background: tom(r.previsto - r.normal) }} />
               <span>
                 {curto(r.regiao)}
-                {r.aviso === "alerta" && <small>▲ alerta também sozinho</small>}
+                {r.aviso === "alerta" && (
+                  <small className="em-alerta">▲ Alerta: {numero(vezes(r.previsto, r.normal), 1)}× o habitual</small>
+                )}
               </span>
               <em>{numero(r.previsto, 1)}</em>
               <em>{numero(r.normal, 1)}</em>

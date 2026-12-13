@@ -167,6 +167,7 @@ export default function Mapa({ meta }) {
               return h.noTopo ? `${numero(vezes(r.previsto, r.normal), 1)}×` : comSinal(r.previsto - r.normal);
             }}
             dicaDe={dica}
+            destacada={h.noTopo ? null : (n) => porNome.get(n)?.aviso === "alerta"}
             selecionada={h.escolhida}
             aoEscolher={h.escolher}
           />

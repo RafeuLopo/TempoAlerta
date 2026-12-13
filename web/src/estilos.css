@@ -217,3 +217,8 @@ main > .colunas { margin-bottom: 16px; }
 .boletim .aberta { margin: 8px 0 0; }
 .boletim .lista { max-height: none; }
 .boletim .lista-titulos { margin-top: 14px; }
+.destaque { pointer-events: none; fill: none; stroke-linejoin: round; }
+.destaque path { stroke: #fff; stroke-width: 5; vector-effect: non-scaling-stroke; }
+.destaque path + path { stroke: var(--alerta-2); stroke-width: 2.5; }
+.legenda i.em-alerta { border: 2px solid var(--alerta-2); }
+.lista small.em-alerta { color: var(--alerta-2); font-weight: 600; }

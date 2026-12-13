@@ -107,6 +107,7 @@ export default function Boletim({ meta }) {
             return r ? comSinal(r.previsto - r.normal) : "";
           }}
           dicaDe={(n) => n}
+          destacada={h.noTopo ? null : (n) => parte.get(n)?.aviso === "alerta"}
           selecionada={h.escolhida}
           aoEscolher={h.escolher}
         />

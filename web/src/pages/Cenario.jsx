@@ -100,6 +100,7 @@ export default function Cenario({ meta }) {
             </>
           );
         }}
+        destacada={h.noTopo ? null : (n) => porNome.get(n)?.[lado].aviso === "alerta"}
         selecionada={h.escolhida}
         aoEscolher={h.escolher}
       />
