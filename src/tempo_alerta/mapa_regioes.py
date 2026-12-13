@@ -34,8 +34,8 @@ TITULOS = (
 )
 
 
-def gerar_mapa(dados: Path, saida: Path) -> dict[str, int]:
-    """Grava a página em `saida` e devolve o número de regiões de cada divisão."""
+def carregar_geometrias(dados: Path):
+    """Função `(divisão, nomes) -> polígono por região` e os conjuntos `código -> (nome, polígono)`."""
     import duckdb
     from pyogrio.raw import read
 
@@ -70,6 +70,14 @@ def gerar_mapa(dados: Path, saida: Path) -> dict[str, int]:
                 i, m, d = setor[s]
                 grupos.setdefault(regioes.nome_da_regiao(nivel, m, d, c), set()).add(i)
         return {r: limpa(shapely.union_all(shapely.make_valid(shapely.from_wkb(np.array([geoms[i] for i in grupos[r]], dtype=object))), grid_size=1e-6)) for r in nomes}
+
+    return geometrias, conj
+
+
+def gerar_mapa(dados: Path, saida: Path) -> dict[str, int]:
+    """Grava a página em `saida` e devolve o número de regiões de cada divisão."""
+    gold = dados / "gold"
+    geometrias, conj = carregar_geometrias(dados)
 
     pacote = {"niveis": [], "atencao": CHANCE_ATENCAO, "alerta": CHANCE_ALERTA}
     resumo = {}

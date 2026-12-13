@@ -4,7 +4,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from tempo_alerta import regioes, vespera
+from tempo_alerta import antecedencia, regioes
 
 
 def test_nome_da_regiao_separa_capital_por_zona_e_resto_por_sub_regiao():
@@ -92,10 +92,13 @@ def test_ler_gfs_alinha_a_hora_local_e_deixa_nulo_o_que_falta(tmp_path):
     assert resumo["gfs_rajada_max"][0, 1] == 30.0
 
 
-def test_entradas_da_vespera_mantem_os_dias_anteriores_no_curtissimo_prazo():
-    curto = {nome: np.array([[10.0]]) for nome in ("chuva_soma", "chuva_7d", "chuva_30d", "chuva_vespera")}
-    previsao = {nome: np.array([[4.0]]) for nome in curto}
-    saida = vespera.entradas_da_vespera(curto, previsao)
-    assert saida["chuva_soma"][0, 0] == 4.0
-    assert saida["chuva_vespera"][0, 0] == 10.0
-    assert saida["chuva_7d"][0, 0] == 4.0
+def test_entradas_antecipadas_usam_a_antecedencia_que_cada_dia_tinha_na_emissao():
+    nomes = ("chuva_soma", "chuva_7d", "chuva_30d", "chuva_vespera", "faltas_1d_sobre_normal")
+    curto = {nome: np.full((1, 3), 10.0) for nome in nomes}
+    previstas = {h: {nome: np.full((1, 3), float(h)) for nome in nomes} for h in (1, 2)}
+    um = antecedencia.entradas_antecipadas(curto, previstas, 1)
+    assert (um["chuva_soma"][0, 2], um["chuva_vespera"][0, 2], um["chuva_7d"][0, 2]) == (1.0, 10.0, 1.0)
+    dois = antecedencia.entradas_antecipadas(curto, previstas, 2)
+    assert (dois["chuva_soma"][0, 2], dois["chuva_vespera"][0, 2]) == (2.0, 1.0)
+    assert dois["chuva_7d"][0, 2] == 10.0 + (2.0 - 10.0) + (1.0 - 10.0)
+    assert dois["faltas_1d_sobre_normal"][0, 2] == 10.0

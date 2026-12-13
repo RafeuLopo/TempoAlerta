@@ -84,7 +84,8 @@ python -m tempo_alerta clima-baixar --modelo gfs_seamless
 python -m tempo_alerta silver-clima --modelo gfs_seamless
 python -m tempo_alerta avaliar-regioes --nivel zonas
 python -m tempo_alerta mapa-regioes
-python -m tempo_alerta avaliar-vespera
+python -m tempo_alerta gold-serving
+python -m tempo_alerta avaliar-antecedencia
 ```
 
 `gold-analytics` requer o DuckDB (grupo `consulta`, incluído em `dev`). Ele gera `gold/analytics` (fato `fato_interrupcao`, dimensões `dim_conjunto`, `dim_causa` e `dim_tempo`, e os agregados `agg_conjunto_dia_causa` e `agg_mes_causa`) e o catálogo `data/gold/catalogo.duckdb`, com visões nos esquemas `silver` e `analytics`. Os horários das interrupções são locais e o clima é gravado em UTC; a visão `silver.clima_conjunto` entrega o clima de cada conjunto em hora local.
@@ -95,7 +96,9 @@ python -m tempo_alerta avaliar-vespera
 
 `mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 
-`avaliar-vespera` mede o modelo por região em 2026 quando o dia previsto usa a previsão feita na véspera. Na primeira execução baixa do Open-Meteo a previsão do GFS emitida um dia antes; como o ECMWF não guarda a sua, a diferença do GFS é aplicada aos dois.
+`gold-serving` junta as previsões, os avisos, os polígonos das regiões e as métricas em `data/gold/serving`, para o site e a API. Precisa de `avaliar-regioes` executado para todos os níveis.
+
+`avaliar-antecedencia` mede o modelo por região em 2026 de 1 a 3 dias à frente. Na primeira execução baixa do Open-Meteo as previsões do GFS emitidas com essa antecedência; como o ECMWF não guarda as suas, a diferença do GFS é aplicada aos dois.
 
 `silver-rede` resume a rede elétrica de cada conjunto a partir dos geodatabases em `data/raw/aneel/bdgd/` e `bdgd/historico/`, uma versão por ano.
 
@@ -117,14 +120,14 @@ Cada ano é previsto por um modelo treinado só com os anteriores, com as faltas
 | Frequência de dias ruins em zonas | 14% | 18% | 9% | 8% |
 | Só a rajada de vento, em zonas | 25% | 30% | 36% | 17% |
 
-Com a previsão feita na véspera, em 2026:
+Com o clima previsto de 1 a 3 dias antes, em 2026. Com mais antecedência, o modelo também conhece as faltas só até um dia mais cedo:
 
-| Divisão | Curtíssimo prazo | Véspera |
-|---|---|---|
-| Zonas e sub-regiões | 41% | 42% |
-| Sub-regiões | 48% | 43% |
-| Municípios | 37% | 37% |
-| Distritos | 38% | 38% |
+| Divisão | 1 dia | 2 dias | 3 dias |
+|---|---|---|---|
+| Zonas | 42% | 39% | 38% |
+| Sub-regiões | 43% | 32% | 31% |
+| Municípios | 37% | 35% | 34% |
+| Distritos | 38% | 37% | 36% |
 
 Limites:
 
@@ -132,35 +135,31 @@ Limites:
 - nos dias ruins, o previsto em zonas fica entre 75% e 85% do observado;
 - as sub-regiões têm poucos dias ruins em 2026 (40), e o número delas oscila mais;
 - as entradas foram escolhidas olhando os resultados de 2023 a 2026, então o teste sem essa influência são os meses posteriores a setembro de 2026;
-- as faltas até a antevéspera precisam estar disponíveis, e os arquivos públicos da ANEEL chegam com mais atraso que isso.
+- o modelo usa faltas recentes, e os arquivos públicos da ANEEL chegam com mais de um mês de atraso; num produto, elas viriam da própria distribuidora.
 
 ## Roteiro
 
 | Etapa | Estado |
 |---|---|
 | Estrutura do repositório e versão 1 em `legacy/` | concluída |
-| Dados brutos da ANEEL e do IBGE | concluída (download manual) |
-| Camada `bronze` das interrupções | concluída |
-| `silver/eventos` | concluída |
-| `silver`: `conjuntos`, `enderecos`, `hexagonos` e `conjunto_hex` | concluída |
-| `silver/populacao_hex` e `silver/populacao_conjunto` (população e domicílios do Censo) | concluída |
-| `silver/clima` (Open-Meteo, `ecmwf_ifs`, 2020 em diante) | concluída |
-| `silver/calendario` (feriados nacionais, estaduais e da capital) | concluída |
-| `gold/analytics` e catálogo DuckDB | concluída |
-| [Análise exploratória](notebooks/01_analise_exploratoria.ipynb) | concluída |
-| [Comparação das rajadas previstas com medições](notebooks/02_rajadas_modelos_observacoes.ipynb) | concluída |
-| `gold/ml`: features, rótulos, baseline e LightGBM | em andamento |
-| Previsão de até 72 h e `gold/serving` | a fazer |
-| Site com mapa por hora, dashboard e cenário hipotético | a fazer |
+| Dados da ANEEL, do IBGE e do Open-Meteo nas camadas `bronze`, `silver` e `gold` | concluída |
+| [Análise exploratória](notebooks/01_analise_exploratoria.ipynb) e [comparação das rajadas](notebooks/02_rajadas_modelos_observacoes.ipynb) | concluída |
+| Modelo diário de dia ruim por região (LightGBM, ECMWF e GFS) | concluída |
+| Mapa diário das previsões por região | concluída |
+| Previsão de até 3 dias à frente, avaliada em 2026 | concluída |
+| `gold/serving` | concluída |
+| Site com mapa por dia, dashboard e cenário hipotético | a fazer |
 | API FastAPI opcional | a fazer |
 | Execução agendada a cada 6 h, configurável e desativável | a fazer |
-| Comando de download dos dados brutos | a fazer |
-| GFS no modelo por região (o ICON não melhorou o resultado) | concluída |
+| Comando de download dos dados brutos da ANEEL e do IBGE | a fazer |
+| Confirmação em dados posteriores a setembro de 2026 | aguarda a ANEEL |
 | Release da versão 2 | a fazer |
 
-## Modelagem prevista
+Testados e não adotados: outros algoritmos, o ICON, a rajada corrigida pelo INMET, a calibração da chance com todos os anos anteriores, a média com os objetivos Tweedie e binomial negativa e o treino conjunto das divisões.
 
-- Alvos candidatos: registros, ocorrências, consumidores afetados e consumidores-hora, por grupo de causa.
+## Modelagem
+
+- Alvo: faltas por dia e região. Um dia é ruim com 1,5 vez a média diária da região no ano anterior e ao menos 5 faltas.
 - Treino a partir de 2020; os conjuntos de 2018 e 2019 usam códigos que não existem no geodatabase atual.
-- Validação em janela deslizante contra uma linha de base de climatologia.
-- Horizonte máximo de 72 horas, com o instante de emissão registrado em cada previsão.
+- Validação em janela deslizante: cada ano é previsto só com os anteriores.
+- Horizonte de até 3 dias, com o instante de emissão a registrar em cada previsão do produto.

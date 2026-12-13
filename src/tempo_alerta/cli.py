@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 
 from tempo_alerta import (
     analytics,
+    antecedencia,
     avaliacao,
     bronze,
     calendario,
@@ -19,11 +20,11 @@ from tempo_alerta import (
     mapa_regioes,
     ml_dados,
     regioes,
+    serving,
     silver,
     silver_clima,
     silver_geo,
     silver_rede,
-    vespera,
 )
 
 
@@ -80,7 +81,8 @@ def main(argv: list[str] | None = None) -> int:
         "--atraso", type=int, default=2, help="dias entre a última falta conhecida e o dia previsto"
     )
 
-    etapas.add_parser("avaliar-vespera", help="mede o modelo por região com a previsão da véspera")
+    etapas.add_parser("avaliar-antecedencia", help="mede o modelo por região de 1 a 3 dias à frente")
+    etapas.add_parser("gold-serving", help="previsões por região prontas para o site e a API")
     etapas.add_parser("mapa-regioes", help="página com o mapa das previsões por região")
 
     rd = etapas.add_parser("silver-rede", help="geodatabases -> características da rede por conjunto")
@@ -151,9 +153,11 @@ def main(argv: list[str] | None = None) -> int:
             base / "gold", base / "silver", base / "raw", args.nivel, args.atraso
         ):
             print(" ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in linha.items()))
-    elif args.etapa == "avaliar-vespera":
-        for linha in vespera.avaliar(base / "gold", base / "silver", base / "raw"):
+    elif args.etapa == "avaliar-antecedencia":
+        for linha in antecedencia.avaliar(base / "gold", base / "silver", base / "raw"):
             print(" ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in linha.items()))
+    elif args.etapa == "gold-serving":
+        print(" ".join(f"{k}={v}" for k, v in serving.gerar(base).items()))
     elif args.etapa == "mapa-regioes":
         saida = base / "prototipos" / "regioes.html"
         resumo = mapa_regioes.gerar_mapa(base, saida)
