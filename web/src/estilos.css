@@ -213,3 +213,7 @@ main > .colunas { margin-bottom: 16px; }
 .trilha { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .aberta .trilha { margin: 0 0 8px; }
 .pagina-mapa .lista { max-height: 620px; }
+.na-tabela { border: 0; padding: 0; background: none; }
+.boletim .aberta { margin: 8px 0 0; }
+.boletim .lista { max-height: none; }
+.boletim .lista-titulos { margin-top: 14px; }

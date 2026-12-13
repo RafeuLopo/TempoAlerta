@@ -4,11 +4,13 @@ import { useApi } from "../api.js";
 import GraficoLinhas from "../componentes/GraficoLinhas.jsx";
 import MapaRegioes from "../componentes/MapaRegioes.jsx";
 import {
-  AVISOS, cor, dataCurta, dataLonga, diaDaSemana, nivel, numero, porcento, vezes,
+  cor, dataCurta, dataLonga, diaDaSemana, numero, porcento, vezes,
 } from "../formato.js";
+import { Cabecalho, Indicadores, Legenda, SeletorData } from "../componentes/Comuns.jsx";
 import {
-  Abas, Cabecalho, DIVISOES_DO_MAPA, Indicadores, Legenda, SeletorData, opcoesDeDivisao,
-} from "../componentes/Comuns.jsx";
+  Aberta, AbasDeVisao, comSinal, escalaDeExcesso, LegendaDePartes, ListaDePartes, ListaDeRegioes,
+  useHierarquia,
+} from "../componentes/Hierarquia.jsx";
 
 function manchete(regioes) {
   const alertas = regioes.filter((r) => r.aviso === "alerta").length;
@@ -22,10 +24,9 @@ function manchete(regioes) {
 export default function Mapa({ meta }) {
   const [busca, setBusca] = useSearchParams();
   const data = meta.datas.includes(busca.get("data")) ? busca.get("data") : "2025-12-10";
-  const divisao = DIVISOES_DO_MAPA.includes(busca.get("divisao")) ? busca.get("divisao") : "zonas";
-  const [escolhida, setEscolhida] = useState(null);
+  const h = useHierarquia(meta.superiores);
 
-  const ir = (mudanca) => setBusca({ data, divisao, ...mudanca }, { replace: true });
+  const ir = (mudanca) => setBusca({ data, ...mudanca }, { replace: true });
   const indice = meta.datas.indexOf(data);
   const passo = (n) => {
     const i = Math.min(meta.datas.length - 1, Math.max(0, indice + n));
@@ -42,44 +43,52 @@ export default function Mapa({ meta }) {
     return () => window.removeEventListener("keydown", tecla);
   });
 
-  const { dados: dia } = useApi(`/api/dias/${data}?divisao=${divisao}`);
-  const { dados: geojson } = useApi(`/api/regioes/${divisao}`);
+  const { dados: dia } = useApi(`/api/dias/${data}?divisao=zonas`);
+  const { dados: dosMunicipios } = useApi(`/api/dias/${data}?divisao=municipios`);
+  const { dados: dosDistritos } = useApi(`/api/dias/${data}?divisao=distritos`);
   const { dados: destaques } = useApi("/api/destaques?quantos=8");
   const { dados: diaDaArea } = useApi(`/api/dias/${data}?divisao=area`);
 
-  const porNome = new Map((dia?.regioes ?? []).map((r) => [r.regiao, r]));
+  const porDivisao = { zonas: dia, municipios: dosMunicipios, distritos: dosDistritos, area: diaDaArea };
+  const doDia = (d) => porDivisao[d]?.regioes ?? [];
+  const regioes = doDia(h.divisao).filter((r) => h.contem(r.regiao));
+  const porNome = new Map(regioes.map((r) => [r.regiao, r]));
   const { minimo_ruim: minimo } = meta.limites;
-  const ordenadas = [...porNome.values()].sort(
+
+  // O quadro lateral mostra a parte escolhida, a região aberta ou a área inteira.
+  const alvo = h.escolhida
+    ? { divisao: h.divisao, nome: h.escolhida }
+    : h.aberta
+      ? { divisao: h.divisaoDaAberta, nome: h.aberta }
+      : { divisao: "area", nome: "Área atendida" };
+  const de = meta.datas[Math.max(0, indice - 30)];
+  const ate = meta.datas[Math.min(meta.datas.length - 1, indice + 30)];
+  const { dados: serie } = useApi(
+    `/api/series/${alvo.divisao}?regiao=${encodeURIComponent(alvo.nome)}&de=${de}&ate=${ate}`,
+  );
+
+  if (!Object.values(porDivisao).every(Boolean) || !h.recorte) return <p className="estado">Carregando…</p>;
+  const linha = doDia(alvo.divisao).find((r) => r.regiao === alvo.nome);
+  const area = diaDaArea.regioes[0];
+  const aberta = h.aberta && doDia(h.divisaoDaAberta).find((r) => r.regiao === h.aberta);
+  const emAlerta = dia.regioes.filter((r) => r.aviso === "alerta").length;
+  const emAtencao = dia.regioes.filter((r) => r.aviso === "atencao").length;
+  const calculado = dia.regioes.some((r) => r.aviso != null);
+  const tom = escalaDeExcesso(regioes.map((r) => r.previsto - r.normal));
+  const corDe = (r) => (h.noTopo ? cor(r.aviso, vezes(r.previsto, r.normal)) : tom(r.previsto - r.normal));
+  const ordenadas = [...regioes].sort(
     (a, b) =>
       (b.chance ?? -1) - (a.chance ?? -1) ||
       (a.previsto < minimo) - (b.previsto < minimo) ||
       vezes(b.previsto, b.normal) - vezes(a.previsto, a.normal),
   );
-  const regiao = porNome.has(escolhida) ? escolhida : ordenadas[0]?.regiao;
-
-  const de = meta.datas[Math.max(0, indice - 30)];
-  const ate = meta.datas[Math.min(meta.datas.length - 1, indice + 30)];
-  const { dados: serie } = useApi(
-    regiao && `/api/series/${divisao}?regiao=${encodeURIComponent(regiao)}&de=${de}&ate=${ate}`,
-  );
-
-  if (!dia || !geojson || !diaDaArea) return <p className="estado">Carregando…</p>;
-  const linha = porNome.get(regiao);
-  const area = diaDaArea.regioes[0];
-  const emAlerta = dia.regioes.filter((r) => r.aviso === "alerta").length;
-  const emAtencao = dia.regioes.filter((r) => r.aviso === "atencao").length;
-  const calculado = dia.regioes.some((r) => r.aviso != null);
-  const razao = (nome) => {
-    const r = porNome.get(nome);
-    return r ? vezes(r.previsto, r.normal) : null;
-  };
   const dica = (nome) => {
     const r = porNome.get(nome);
     if (!r) return nome;
     return (
       <>
         <b>{nome}</b>
-        <span>{numero(r.previsto)} faltas previstas, habitual de {numero(r.normal, 1)}</span>
+        <span>{numero(r.previsto, 1)} faltas previstas, habitual de {numero(r.normal, 1)}</span>
         <span>Chance de dia ruim: {porcento(r.chance)}</span>
         <span>Rajada {numero(r.rajada)} km/h, chuva {numero(r.chuva, 1)} mm</span>
         <span>Registrado: {numero(r.observado)}</span>
@@ -135,24 +144,39 @@ export default function Mapa({ meta }) {
         ))}
       </div>
 
+      {aberta && (
+        <Aberta h={h} aviso={aberta.aviso}>
+          <p>
+            {numero(aberta.previsto)} faltas previstas, habitual de {numero(aberta.normal)} (
+            <b>{comSinal(aberta.previsto - aberta.normal)}</b>). Chance de dia ruim:{" "}
+            {porcento(aberta.chance)}. Registradas depois: {numero(aberta.observado)}.
+          </p>
+        </Aberta>
+      )}
+
       <div className="colunas">
         <section className="quadro">
-          <Abas opcoes={opcoesDeDivisao(meta)} atual={divisao} aoMudar={(d) => ir({ divisao: d })} />
+          <AbasDeVisao h={h} />
           <MapaRegioes
-            geojson={geojson}
-            corDe={(n) => cor(porNome.get(n)?.aviso, razao(n))}
-            rotuloDe={(n) => (porNome.has(n) ? `${numero(razao(n), 1)}×` : "")}
+            key={h.chave}
+            geojson={h.recorte}
+            corDe={(n) => (porNome.has(n) ? corDe(porNome.get(n)) : "var(--sem-calculo)")}
+            rotuloDe={(n) => {
+              const r = porNome.get(n);
+              if (!r) return "";
+              return h.noTopo ? `${numero(vezes(r.previsto, r.normal), 1)}×` : comSinal(r.previsto - r.normal);
+            }}
             dicaDe={dica}
-            selecionada={regiao}
-            aoEscolher={setEscolhida}
+            selecionada={h.escolhida}
+            aoEscolher={h.escolher}
           />
-          <Legenda />
+          {h.noTopo ? <Legenda /> : <LegendaDePartes />}
         </section>
 
         <aside>
           {linha && serie && (
             <section className="quadro">
-              <h2>{regiao}</h2>
+              <h2>{alvo.nome}</h2>
               <dl className="numeros">
                 <div><dt>Previsto</dt><dd>{numero(linha.previsto)}</dd></div>
                 <div><dt>Habitual</dt><dd>{numero(linha.normal)}</dd></div>
@@ -174,26 +198,11 @@ export default function Mapa({ meta }) {
             </section>
           )}
           <section className="quadro">
-            <div className="lista-titulos">
-              <span>Região</span><span>Rajada</span><span>Chuva</span><span>Nível</span>
-            </div>
-            <ol className="lista">
-              {ordenadas.map((r) => (
-                <li key={r.regiao}>
-                  <button aria-current={r.regiao === regiao} onClick={() => setEscolhida(r.regiao)}
-                    className={r.aviso === "sem_aviso" ? "quieta" : ""}>
-                    <i style={{ background: cor(r.aviso, razao(r.regiao)) }} />
-                    <span>
-                      {r.regiao}
-                      <small>{r.aviso ? `${AVISOS[r.aviso].simbolo} ${AVISOS[r.aviso].rotulo}` : "–"}</small>
-                    </span>
-                    <em>{numero(r.rajada)} km/h</em>
-                    <em>{numero(r.chuva, 1)} mm</em>
-                    <b>{nivel(r.previsto, r.normal, minimo)}</b>
-                  </button>
-                </li>
-              ))}
-            </ol>
+            {h.noTopo ? (
+              <ListaDeRegioes h={h} regioes={ordenadas} distritos={doDia("distritos")} minimo={minimo} />
+            ) : (
+              <ListaDePartes h={h} partes={regioes} tom={tom} />
+            )}
           </section>
         </aside>
       </div>

@@ -2,6 +2,9 @@ import { useSearchParams } from "react-router-dom";
 import { useApi } from "../api.js";
 import { Cabecalho, Legenda, SeletorData } from "../componentes/Comuns.jsx";
 import MapaRegioes from "../componentes/MapaRegioes.jsx";
+import {
+  Aberta, comSinal, escalaDeExcesso, LegendaDePartes, ListaDePartes, useHierarquia,
+} from "../componentes/Hierarquia.jsx";
 import { cor, dataLonga, numero, porcento, vezes } from "../formato.js";
 
 const lista = (nomes) =>
@@ -13,8 +16,13 @@ export default function Boletim({ meta }) {
   const data = meta.datas.includes(busca.get("data")) ? busca.get("data") : "2025-12-10";
   const { dados: dia } = useApi(`/api/dias/${data}?divisao=zonas`);
   const { dados: daArea } = useApi(`/api/dias/${data}?divisao=area`);
-  const { dados: geojson } = useApi("/api/regioes/zonas");
-  if (!dia || !daArea || !geojson) return <p className="estado">Carregando…</p>;
+  const { dados: dosMunicipios } = useApi(`/api/dias/${data}?divisao=municipios`);
+  const { dados: dosDistritos } = useApi(`/api/dias/${data}?divisao=distritos`);
+  const h = useHierarquia(meta.superiores);
+  const porDivisao = { zonas: dia, municipios: dosMunicipios, distritos: dosDistritos };
+  if (!Object.values(porDivisao).every(Boolean) || !daArea || !h.recorte) {
+    return <p className="estado">Carregando…</p>;
+  }
 
   const area = daArea.regioes[0];
   const porNome = new Map(dia.regioes.map((r) => [r.regiao, r]));
@@ -24,6 +32,10 @@ export default function Boletim({ meta }) {
   const atencao = ordenar(dia.regioes.filter((r) => r.aviso === "atencao"));
   const demais = ordenar(dia.regioes.filter((r) => r.aviso !== "alerta" && r.aviso !== "atencao"));
   const semChance = dia.regioes.every((r) => r.aviso == null);
+  const partes = porDivisao[h.divisao].regioes.filter((r) => h.contem(r.regiao));
+  const parte = new Map(partes.map((r) => [r.regiao, r]));
+  const tom = escalaDeExcesso(partes.map((r) => r.previsto - r.normal));
+  const aberta = h.aberta && porDivisao[h.divisaoDaAberta].regioes.find((r) => r.regiao === h.aberta);
 
   let titulo = "Dia sem avisos";
   if (semChance) titulo = "Previsão sem aviso calculado";
@@ -70,13 +82,35 @@ export default function Boletim({ meta }) {
         {grupo("▲ Alerta", alerta)}
         {grupo("● Atenção", atencao)}
         {grupo(semChance ? "Previsão por região" : "Sem aviso", demais)}
+        <h2>Onde se concentram as faltas</h2>
+        {aberta ? (
+          <Aberta h={h} aviso={aberta.aviso}>
+            <p>
+              {numero(aberta.previsto)} faltas previstas, habitual de {numero(aberta.normal)} (
+              <b>{comSinal(aberta.previsto - aberta.normal)}</b>).
+            </p>
+          </Aberta>
+        ) : (
+          <p className="nota">Clique em uma região para ver o detalhe.</p>
+        )}
         <MapaRegioes
-          geojson={geojson}
-          corDe={(n) => cor(porNome.get(n)?.aviso, razao(n))}
-          rotuloDe={(n) => `${numero(razao(n), 1)}×`}
+          key={h.chave}
+          geojson={h.recorte}
+          corDe={(n) => {
+            const r = parte.get(n);
+            if (h.noTopo) return cor(porNome.get(n)?.aviso, razao(n));
+            return r ? tom(r.previsto - r.normal) : "var(--sem-calculo)";
+          }}
+          rotuloDe={(n) => {
+            const r = parte.get(n);
+            if (h.noTopo) return `${numero(razao(n), 1)}×`;
+            return r ? comSinal(r.previsto - r.normal) : "";
+          }}
           dicaDe={(n) => n}
+          selecionada={h.escolhida}
+          aoEscolher={h.escolher}
         />
-        <Legenda />
+        {h.noTopo ? <Legenda /> : <><LegendaDePartes /><ListaDePartes h={h} partes={partes} tom={tom} /></>}
         <p className="nota">
           Depois do dia, foram registradas {numero(area.observado)} faltas na área. Boletim gerado a
           partir de uma previsão retroativa.

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../api.js";
+import { Cabecalho, Indicadores, Legenda, SeletorData } from "../componentes/Comuns.jsx";
 import {
-  Abas, Cabecalho, DIVISOES_DO_MAPA, Indicadores, Legenda, SeletorData, opcoesDeDivisao,
-} from "../componentes/Comuns.jsx";
+  Aberta, AbasDeVisao, comSinal, curto, escalaDeExcesso, LegendaDePartes, rotuloDoAviso, useHierarquia,
+} from "../componentes/Hierarquia.jsx";
 import MapaRegioes from "../componentes/MapaRegioes.jsx";
-import { AVISOS, cor, dataCurta, dataLonga, numero, porcento, vezes } from "../formato.js";
+import { cor, dataCurta, dataLonga, numero, porcento, vezes } from "../formato.js";
 
 const PRESETS = [
   ["Vento fraco", 25, null],
@@ -37,31 +38,37 @@ function Controle({ rotulo, unidade, minimo, maximo, valor, original, aoMudar })
 export default function Cenario({ meta }) {
   const [busca, setBusca] = useSearchParams();
   const data = meta.datas.includes(busca.get("data")) ? busca.get("data") : "2024-10-11";
-  const divisao = DIVISOES_DO_MAPA.includes(busca.get("divisao")) ? busca.get("divisao") : "zonas";
+  const h = useHierarquia(meta.superiores);
   const [mudanca, setMudanca] = useState(() => ({
     rajada: busca.has("rajada") ? Number(busca.get("rajada")) : null,
     chuva: busca.has("chuva") ? Number(busca.get("chuva")) : null,
   }));
-  const ir = (m) => setBusca({ data, divisao, ...m }, { replace: true });
+  const ir = (m) => setBusca({ data, ...m }, { replace: true });
   const mudarDia = (d) => {
     setMudanca({ rajada: null, chuva: null });
     ir({ data: d });
   };
 
   const aplicada = useAtraso(mudanca, 250);
-  const parametros = new URLSearchParams({ divisao });
+  const parametros = new URLSearchParams();
   for (const [k, v] of Object.entries(aplicada)) if (v != null) parametros.set(k, v);
-  const { dados: r, erro } = useApi(`/api/cenario/${data}?${parametros}`);
-  const { dados: geojson } = useApi(`/api/regioes/${divisao}`);
+  const pedir = (divisao) => `/api/cenario/${data}?${new URLSearchParams({ divisao })}&${parametros}`;
+  const { dados: r, erro } = useApi(pedir(h.divisao));
+  const { dados: acima } = useApi(pedir(h.divisaoDaAberta));
   const { dados: destaques } = useApi("/api/destaques?quantos=8");
 
   if (erro) return <p className="estado">Cenário indisponível: {erro}</p>;
-  if (!r || !geojson) return <p className="estado">Carregando o modelo…</p>;
+  const partes = r?.regioes.filter((x) => h.contem(x.regiao)) ?? [];
+  if (!partes.length || !acima || !h.recorte) return <p className="estado">Carregando o modelo…</p>;
 
-  const porNome = new Map(r.regioes.map((x) => [x.regiao, x]));
-  const soma = (lado) => r.regioes.reduce((s, x) => s + x[lado].previsto, 0);
-  const alertas = (lado) => r.regioes.filter((x) => x[lado].aviso === "alerta").length;
-  const semChance = r.regioes.every((x) => x.original.aviso == null);
+  const porNome = new Map(partes.map((x) => [x.regiao, x]));
+  const aberta = h.aberta && acima.regioes.find((x) => x.regiao === h.aberta);
+  const excesso = (x, lado) => x[lado].previsto - x.normal;
+  // A mesma escala nos dois mapas, para as cores serem comparáveis.
+  const tom = escalaDeExcesso(partes.flatMap((x) => [excesso(x, "original"), excesso(x, "cenario")]));
+  const soma = (lado) => partes.reduce((s, x) => s + x[lado].previsto, 0);
+  const alertas = (lado) => partes.filter((x) => x[lado].aviso === "alerta").length;
+  const semChance = partes.every((x) => x.original.aviso == null);
   const diferenca = soma("cenario") - soma("original");
   const rajada = mudanca.rajada ?? r.clima.rajada;
   const chuva = mudanca.chuva ?? r.clima.chuva;
@@ -70,14 +77,17 @@ export default function Cenario({ meta }) {
     <section className="quadro">
       <h2>{titulo}</h2>
       <MapaRegioes
-        geojson={geojson}
+        key={h.chave}
+        geojson={h.recorte}
         corDe={(n) => {
           const x = porNome.get(n);
-          return cor(x?.[lado].aviso, x ? vezes(x[lado].previsto, x.normal) : null);
+          if (!x) return "var(--sem-calculo)";
+          return h.noTopo ? cor(x[lado].aviso, vezes(x[lado].previsto, x.normal)) : tom(excesso(x, lado));
         }}
         rotuloDe={(n) => {
           const x = porNome.get(n);
-          return x ? `${numero(vezes(x[lado].previsto, x.normal), 1)}×` : "";
+          if (!x) return "";
+          return h.noTopo ? `${numero(vezes(x[lado].previsto, x.normal), 1)}×` : comSinal(excesso(x, lado));
         }}
         dicaDe={(n) => {
           const x = porNome.get(n);
@@ -85,11 +95,13 @@ export default function Cenario({ meta }) {
           return (
             <>
               <b>{n}</b>
-              <span>{numero(x[lado].previsto)} faltas previstas</span>
+              <span>{numero(x[lado].previsto, 1)} faltas previstas, habitual de {numero(x.normal, 1)}</span>
               <span>Chance de dia ruim: {porcento(x[lado].chance)}</span>
             </>
           );
         }}
+        selecionada={h.escolhida}
+        aoEscolher={h.escolher}
       />
     </section>
   );
@@ -129,20 +141,34 @@ export default function Cenario({ meta }) {
               : `${diferenca > 0 ? "+" : ""}${numero(diferenca)} em relação ao dia real`,
             tom: diferenca > 0.5 ? "critico" : "",
           },
-          {
-            titulo: "Regiões em alerta", valor: semChance ? "–" : alertas("cenario"),
-            unidade: semChance ? "" : `de ${r.regioes.length}`,
-            nota: semChance ? "sem chance calculada em 2023" : `no dia real: ${alertas("original")}`,
-          },
+          h.aberta
+            ? {
+                titulo: "Aviso no cenário", valor: rotuloDoAviso(aberta.cenario.aviso),
+                nota: `no dia real: ${rotuloDoAviso(aberta.original.aviso)}`,
+              }
+            : {
+                titulo: h.noTopo ? "Regiões em alerta" : "Distritos em alerta",
+                valor: semChance ? "–" : alertas("cenario"),
+                unidade: semChance ? "" : `de ${partes.length}`,
+                nota: semChance ? "sem chance calculada em 2023" : `no dia real: ${alertas("original")}`,
+              },
         ]}
       />
 
-      <Abas opcoes={opcoesDeDivisao(meta)} atual={divisao} aoMudar={(d) => ir({ divisao: d })} />
+      {aberta && (
+        <Aberta h={h} aviso={aberta.cenario.aviso}>
+          <p>
+            No cenário: {numero(aberta.cenario.previsto)} faltas previstas, habitual de{" "}
+            {numero(aberta.normal)}. Chance de dia ruim: {porcento(aberta.cenario.chance)}.
+          </p>
+        </Aberta>
+      )}
+      <AbasDeVisao h={h} />
       <div className="par">
         {mapa("original", "Dia real")}
         {mapa("cenario", "Cenário")}
       </div>
-      <Legenda />
+      {h.noTopo ? <Legenda /> : <LegendaDePartes />}
 
       <section className="quadro tabela-cenario">
         <h2>Por região</h2>
@@ -150,20 +176,23 @@ export default function Cenario({ meta }) {
           <table>
             <thead>
               <tr>
-                <th>Região</th><th>Habitual</th><th>Dia real</th><th>Cenário</th><th>Diferença</th><th>Aviso no cenário</th>
+                <th>Região</th><th>Habitual</th><th>Dia real</th><th>Cenário</th><th>Diferença</th>
+                <th>{h.noTopo ? "Aviso no cenário" : "A mais no cenário"}</th>
               </tr>
             </thead>
             <tbody>
-              {[...r.regioes]
+              {[...partes]
                 .sort((a, b) => b.cenario.previsto - a.cenario.previsto)
                 .map((x) => (
                   <tr key={x.regiao}>
-                    <td>{x.regiao}</td>
+                    <td>
+                      <button className="na-tabela" onClick={() => h.escolher(x.regiao)}>{curto(x.regiao)}</button>
+                    </td>
                     <td>{numero(x.normal)}</td>
                     <td>{numero(x.original.previsto)}</td>
                     <td><b>{numero(x.cenario.previsto)}</b></td>
                     <td>{x.cenario.previsto >= x.original.previsto ? "+" : ""}{numero(x.cenario.previsto - x.original.previsto)}</td>
-                    <td>{x.cenario.aviso ? `${AVISOS[x.cenario.aviso].simbolo} ${AVISOS[x.cenario.aviso].rotulo}` : "–"}</td>
+                    <td>{h.noTopo ? rotuloDoAviso(x.cenario.aviso) : comSinal(excesso(x, "cenario"))}</td>
                   </tr>
                 ))}
             </tbody>
