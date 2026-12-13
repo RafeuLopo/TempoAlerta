@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect } from "react";
 import { useApi } from "../api.js";
+import { useDataEscolhida } from "../data.js";
 import GraficoLinhas from "../componentes/GraficoLinhas.jsx";
 import MapaRegioes from "../componentes/MapaRegioes.jsx";
 import {
@@ -22,15 +22,12 @@ function manchete(regioes) {
 }
 
 export default function Mapa({ meta }) {
-  const [busca, setBusca] = useSearchParams();
-  const data = meta.datas.includes(busca.get("data")) ? busca.get("data") : "2025-12-10";
+  const [data, mudarData] = useDataEscolhida(meta.datas);
   const h = useHierarquia(meta.superiores);
-
-  const ir = (mudanca) => setBusca({ data, ...mudanca }, { replace: true });
   const indice = meta.datas.indexOf(data);
   const passo = (n) => {
     const i = Math.min(meta.datas.length - 1, Math.max(0, indice + n));
-    ir({ data: meta.datas[i] });
+    mudarData(meta.datas[i]);
   };
 
   useEffect(() => {
@@ -99,8 +96,8 @@ export default function Mapa({ meta }) {
   return (
     <div className="pagina-mapa">
       <Cabecalho titulo="Mapa do dia" resumo={`${dataLonga(dia.data)} · ${manchete(dia.regioes)}`}>
-        <SeletorData datas={meta.datas} data={data} aoMudar={(d) => ir({ data: d })} />
-        <select value="" onChange={(e) => ir({ data: e.target.value })} aria-label="Dias marcantes">
+        <SeletorData datas={meta.datas} data={data} aoMudar={mudarData} />
+        <select value="" onChange={(e) => mudarData(e.target.value)} aria-label="Dias marcantes">
           <option value="" disabled>Ir para um dia marcante…</option>
           {destaques?.map((d) => (
             <option key={d.data} value={d.data}>
@@ -130,7 +127,7 @@ export default function Mapa({ meta }) {
 
       <div className="semana">
         {dia.semana.map((s) => (
-          <button key={s.data} aria-current={s.data === data} onClick={() => ir({ data: s.data })}>
+          <button key={s.data} aria-current={s.data === data} onClick={() => mudarData(s.data)}>
             <span className="quando">{diaDaSemana(s.data)} {s.data.slice(8)}/{s.data.slice(5, 7)}</span>
             <span className={`estado-dia ${s.alertas ? "alerta" : s.atencoes ? "atencao" : ""}`}>
               {s.alertas

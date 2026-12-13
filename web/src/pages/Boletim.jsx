@@ -1,5 +1,5 @@
-import { useSearchParams } from "react-router-dom";
 import { useApi } from "../api.js";
+import { useDataEscolhida } from "../data.js";
 import { Cabecalho, Legenda, SeletorData } from "../componentes/Comuns.jsx";
 import MapaRegioes from "../componentes/MapaRegioes.jsx";
 import {
@@ -12,8 +12,7 @@ const lista = (nomes) =>
 const quantas = (n) => `${n} ${n > 1 ? "regiões" : "região"}`;
 
 export default function Boletim({ meta }) {
-  const [busca, setBusca] = useSearchParams();
-  const data = meta.datas.includes(busca.get("data")) ? busca.get("data") : "2025-12-10";
+  const [data, mudarData] = useDataEscolhida(meta.datas);
   const { dados: dia } = useApi(`/api/dias/${data}?divisao=zonas`);
   const { dados: daArea } = useApi(`/api/dias/${data}?divisao=area`);
   const { dados: dosMunicipios } = useApi(`/api/dias/${data}?divisao=municipios`);
@@ -68,7 +67,7 @@ export default function Boletim({ meta }) {
   return (
     <div className="estreita">
       <Cabecalho titulo="Boletim" resumo={dataLonga(data)}>
-        <SeletorData datas={meta.datas} data={data} aoMudar={(d) => setBusca({ data: d }, { replace: true })} />
+        <SeletorData datas={meta.datas} data={data} aoMudar={mudarData} />
       </Cabecalho>
       <article className="quadro boletim">
         <p className="manchete">{titulo}</p>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi } from "../api.js";
+import { useDataEscolhida } from "../data.js";
 import { Cabecalho, Indicadores, Legenda, SeletorData } from "../componentes/Comuns.jsx";
 import {
   Aberta, AbasDeVisao, comSinal, curto, escalaDeExcesso, LegendaDePartes, rotuloDoAviso, useHierarquia,
@@ -36,17 +37,16 @@ function Controle({ rotulo, unidade, minimo, maximo, valor, original, aoMudar })
 }
 
 export default function Cenario({ meta }) {
-  const [busca, setBusca] = useSearchParams();
-  const data = meta.datas.includes(busca.get("data")) ? busca.get("data") : "2024-10-11";
+  const [busca] = useSearchParams();
+  const [data, mudarData] = useDataEscolhida(meta.datas);
   const h = useHierarquia(meta.superiores);
   const [mudanca, setMudanca] = useState(() => ({
     rajada: busca.has("rajada") ? Number(busca.get("rajada")) : null,
     chuva: busca.has("chuva") ? Number(busca.get("chuva")) : null,
   }));
-  const ir = (m) => setBusca({ data, ...m }, { replace: true });
   const mudarDia = (d) => {
     setMudanca({ rajada: null, chuva: null });
-    ir({ data: d });
+    mudarData(d);
   };
 
   const aplicada = useAtraso(mudanca, 250);
