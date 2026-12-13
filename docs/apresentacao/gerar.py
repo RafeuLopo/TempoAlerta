@@ -423,7 +423,7 @@ python -m tempo_alerta api</pre>
 <li><a href="https://dadosabertos.aneel.gov.br/dataset/interrupcoes-de-energia-eletrica-nas-redes-de-distribuicao">ANEEL, dados abertos</a></li>
 <li><a href="https://ftp.ibge.gov.br">IBGE, CNEFE e Censo 2022</a></li>
 <li><a href="https://open-meteo.com">Previsões do tempo por Open-Meteo.com</a></li>
-<li><a href="https://github.com/RafeuLopo/TempoAlerta_2024">github.com/RafeuLopo/TempoAlerta_2024</a></li></ul></div></div>"""),
+<li><a href="https://github.com/RafeuLopo/TempoAlerta">github.com/RafeuLopo/TempoAlerta</a></li></ul></div></div>"""),
     ]
 
 

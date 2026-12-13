@@ -1,6 +1,6 @@
 import { Cabecalho } from "../componentes/Comuns.jsx";
 
-const REPOSITORIO = "https://github.com/RafeuLopo/TempoAlerta_2024";
+const REPOSITORIO = "https://github.com/RafeuLopo/TempoAlerta";
 const VERSOES = [
   ["Período de treino", "2023 a meados de 2024", "2020 em diante"],
   ["Área", "três distritos", "24 municípios, 143 conjuntos"],
