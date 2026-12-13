@@ -129,8 +129,8 @@ Com o clima previsto de 1 a 3 dias antes, em 2026. Com mais antecedência, o mod
 
 | Divisão | 1 dia | 2 dias | 3 dias |
 |---|---|---|---|
-| Zonas e sub-regiões | 42% | 39% | 38% |
-| Sub-regiões | 43% | 32% | 31% |
+| Zonas e sub-regiões | 42% | 40% | 38% |
+| Sub-regiões | 43% | 32% | 30% |
 | Municípios | 37% | 35% | 34% |
 | Distritos | 38% | 37% | 36% |
 
