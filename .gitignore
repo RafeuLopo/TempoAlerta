@@ -14,6 +14,10 @@ data/gold/
 data/ref/
 models/*.joblib
 
+# Site
+web/node_modules/
+web/dist/
+
 # Material de contexto
 *.pptx
 

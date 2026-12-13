@@ -88,18 +88,45 @@ python -m tempo_alerta silver-clima --modelo gfs_seamless
 python -m tempo_alerta avaliar-regioes --nivel zonas
 python -m tempo_alerta mapa-regioes
 python -m tempo_alerta gold-serving
+python -m tempo_alerta cenario-modelo
 python -m tempo_alerta avaliar-antecedencia
 ```
+
+### Site e API
+
+Requer Node 20.19 ou superior, os grupos `servico`, `ml` e `consulta` e as etapas acima até `cenario-modelo`.
+
+```
+pip install -e ".[servico,ml,consulta]"
+npm --prefix web install
+npm --prefix web run build
+python -m tempo_alerta api
+```
+
+O site abre em `http://127.0.0.1:8000` e a documentação da API em `/docs`. Ele tem o mapa do dia, o boletim, o cenário, o dashboard, os acertos e limites e as páginas sobre o projeto. Durante o desenvolvimento, `npm --prefix web run dev` serve o site com recarga automática e repassa `/api` para a porta 8000.
+
+| Rota | Conteúdo |
+|---|---|
+| `/api/meta` | divisões, regiões, datas e limites dos avisos |
+| `/api/regioes/{divisao}` | polígonos em GeoJSON |
+| `/api/dias/{data}` | previsão de cada região no dia e resumo da semana |
+| `/api/series/{divisao}` | série diária de uma região |
+| `/api/destaques` | dias com mais faltas em relação ao habitual |
+| `/api/metricas` | métricas do modelo por divisão e ano |
+| `/api/historico/{divisao}` | interrupções por mês e causa, desde 2020 |
+| `/api/cenario/{data}` | previsão com a rajada e a chuva do dia alteradas |
 
 `gold-analytics` requer o DuckDB (grupo `consulta`, incluído em `dev`). Ele gera `gold/analytics` (fato `fato_interrupcao`, dimensões `dim_conjunto`, `dim_causa` e `dim_tempo`, e os agregados `agg_conjunto_dia_causa` e `agg_mes_causa`) e o catálogo `data/gold/catalogo.duckdb`, com visões nos esquemas `silver` e `analytics`. Os horários das interrupções são locais e o clima é gravado em UTC; a visão `silver.clima_conjunto` entrega o clima de cada conjunto em hora local.
 
 `gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora. `avaliar` testa cada ano de 2023 a 2026 com um modelo treinado nos anos anteriores, compara com a média histórica e com um modelo sem clima, e grava métricas, somas diárias e calibração em `gold/ml/avaliacao`. Requer o grupo `ml`.
 
-`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. As entradas são o clima do dia previsto (ECMWF e GFS) e da véspera, a chuva acumulada em 7 e 30 dias, o calendário e as faltas recentes. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, o modelo é treinado por distrito (ou município, fora dos distritos) e as previsões são somadas. Precisa de `silver/clima_gfs`. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, tem previsão a região com a maioria dos endereços dentro da área atendida; as métricas consideram só as que têm ao menos 0,5% dos endereços da área. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior. Requer os grupos `ml` e `consulta`.
+`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. As entradas são o clima do dia previsto (ECMWF e GFS) e da véspera, a chuva acumulada em 7 e 30 dias, o calendário e as faltas recentes. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, o modelo é treinado por distrito (ou município, fora dos distritos) e as previsões são somadas. Precisa de `silver/clima_gfs`. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, tem previsão a região com a maioria dos endereços dentro da área atendida; as métricas consideram só as que têm ao menos 0,5% dos endereços da área. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior a partir da razão entre o previsto e a média e da probabilidade de o número de faltas chegar ao de um dia ruim. Requer os grupos `ml` e `consulta`.
 
 `mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 
-`gold-serving` junta as previsões, os avisos, os polígonos das regiões e as métricas em `data/gold/serving`, para o site e a API. Precisa de `avaliar-regioes` executado para todos os níveis.
+`gold-serving` junta as previsões, os avisos, os polígonos das regiões, as métricas, o clima de cada dia e de cada região e o histórico de interrupções em `data/gold/serving`, para o site e a API. Precisa de `gold-analytics` e de `avaliar-regioes` executado para todos os níveis.
+
+`cenario-modelo` treina e salva em `gold/serving/cenario` o modelo usado pelo cenário hipotético, um por ano avaliado, e informa a maior diferença para as previsões gravadas. O cenário muda a rajada, o vento e a chuva de um dia e mantém as demais entradas. O modelo não extrapola além do que viu no treino, e rajadas acima de cerca de 80 km/h quase não mudam a previsão.
 
 `avaliar-antecedencia` mede o modelo por região em 2026 de 1 a 3 dias à frente. Na primeira execução baixa do Open-Meteo as previsões do GFS emitidas com essa antecedência, organizadas em `silver/clima_antecipado`; como o ECMWF não guarda as suas, a diferença do GFS é aplicada aos dois.
 
@@ -153,8 +180,8 @@ Limites:
 | Mapa diário das previsões por região | concluída |
 | Previsão de até 3 dias à frente, avaliada em 2026 | concluída |
 | `gold/serving` | concluída |
-| Site com mapa por dia, dashboard e cenário hipotético | a fazer |
-| API FastAPI opcional | a fazer |
+| Site com mapa por dia, dashboard e cenário hipotético | concluída |
+| API FastAPI opcional | concluída |
 | Execução agendada a cada 6 h, configurável e desativável | a fazer |
 | Comando de download dos dados brutos da ANEEL e do IBGE | a fazer |
 | Confirmação em dados posteriores a setembro de 2026 | aguarda a ANEEL |

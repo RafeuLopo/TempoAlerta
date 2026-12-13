@@ -89,9 +89,9 @@ Os resultados por ano e para até três dias de antecedência estão no [README]
 | Data lake em camadas | feito | feito |
 | Análise exploratória | feito | feito |
 | Modelo de previsão | feito | feito |
-| Mapa de risco | feito (três distritos) | feito (toda a área, página local) |
-| Site e dashboard | feito | a fazer |
-| Cenário hipotético | não previsto | a fazer |
-| API | feito | a fazer (opcional) |
+| Mapa de risco | feito (três distritos) | feito (toda a área) |
+| Site e dashboard | feito | feito |
+| Cenário hipotético | não previsto | feito |
+| API | feito | feito |
 | Execução agendada | não previsto | a fazer |
 | Download automático das fontes | não | clima feito; ANEEL e IBGE a fazer |
