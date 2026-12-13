@@ -179,6 +179,22 @@ def criar_app(base: Path, site: Path | None = None) -> FastAPI:
             ],
         }
 
+    @app.get("/api/previsao")
+    def previsao(divisao: str = "zonas"):
+        """Previsão de hoje e dos próximos dias, lida a cada pedido para refletir a atualização."""
+        d.divisao(divisao)
+        arquivo = d.pasta / "previsao.json"
+        if not arquivo.is_file():
+            raise HTTPException(503, "Previsão ausente; rode `prever`.")
+        r = json.loads(arquivo.read_text(encoding="utf-8"))
+        if divisao not in r["divisoes"]:
+            raise HTTPException(404, f"Sem previsão para a divisão {divisao}")
+        return {
+            "emitida_em": r["emitida_em"],
+            "faltas_ate": r["faltas_ate"],
+            "dias": r["divisoes"][divisao],
+        }
+
     @app.get("/api/series/{divisao}")
     def serie(divisao: str, regiao: str, de: str | None = None, ate: str | None = None):
         v, k = d.divisao(divisao), d.regiao(divisao, regiao)

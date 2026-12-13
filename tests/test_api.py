@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -91,3 +92,17 @@ def test_pedido_desconhecido_devolve_404(cliente, caminho):
 
 def test_cenario_sem_modelo_devolve_503(cliente):
     assert cliente.get("/api/cenario/2025-01-02").status_code == 503
+
+
+def test_previsao_e_lida_do_arquivo_a_cada_pedido(cliente, tmp_path):
+    assert cliente.get("/api/previsao").status_code == 503
+    arquivo = tmp_path / "gold" / "serving" / "previsao.json"
+    corpo = {"emitida_em": "2026-01-02T06:00-03:00", "faltas_ate": "2025-09-30",
+             "divisoes": {"zonas": [{"data": "2026-01-02", "regioes": []}]}}
+    arquivo.write_text(json.dumps(corpo), encoding="utf-8")
+
+    resposta = cliente.get("/api/previsao?divisao=zonas").json()
+
+    assert resposta["faltas_ate"] == "2025-09-30"
+    assert resposta["dias"] == corpo["divisoes"]["zonas"]
+    assert cliente.get("/api/previsao?divisao=area").status_code == 404

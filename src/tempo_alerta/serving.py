@@ -13,7 +13,7 @@ Junta as saídas de `avaliar-regioes` de todas as divisões em `gold/serving`:
   mês e grupo de causa, a partir de `ANO_INICIAL_HISTORICO`.
 
 As datas são as dos anos avaliados em `avaliar-regioes`, com as faltas conhecidas até dois dias
-antes de cada uma; não há previsão para datas futuras.
+antes de cada uma. A previsão dos próximos dias é gravada à parte, por `previsao`.
 """
 
 from __future__ import annotations

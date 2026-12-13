@@ -14,12 +14,14 @@ from tempo_alerta import (
     antecedencia,
     avaliacao,
     bronze,
+    brutos,
     calendario,
     cenario,
     censo,
     clima,
     mapa_regioes,
     ml_dados,
+    previsao,
     regioes,
     serving,
     silver,
@@ -39,6 +41,14 @@ def data_dir() -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tempo-alerta")
     etapas = parser.add_subparsers(dest="etapa", required=True)
+
+    br = etapas.add_parser("brutos-baixar", help="baixa os arquivos da ANEEL e do IBGE para raw")
+    br.add_argument("--fonte", choices=brutos.FONTES, help="restringe a uma das fontes")
+    br.add_argument("--anos", type=int, nargs="*", help="anos dos arquivos de interrupções")
+    br.add_argument(
+        "--historico", action="store_true", help="inclui os geodatabases de anos anteriores"
+    )
+    br.add_argument("--simular", action="store_true", help="só lista o que falta baixar")
 
     b = etapas.add_parser("bronze", help="raw -> bronze (interrupções da ANEEL)")
     b.add_argument("--anos", type=int, nargs="*", help="restringe aos anos informados")
@@ -88,6 +98,12 @@ def main(argv: list[str] | None = None) -> int:
     etapas.add_parser("avaliar-antecedencia", help="mede o modelo por região de 1 a 3 dias à frente")
     etapas.add_parser("gold-serving", help="previsões por região prontas para o site e a API")
     etapas.add_parser("cenario-modelo", help="salva o modelo usado pelo cenário hipotético")
+    pv = etapas.add_parser("prever", help="previsão por região de hoje e dos próximos dias")
+    pv.add_argument(
+        "--intervalo",
+        type=float,
+        help="repete a previsão a cada tantas horas, até o processo ser encerrado",
+    )
     ap = etapas.add_parser("api", help="serve a API e o site")
     ap.add_argument("--host", default="127.0.0.1", help="endereço de escuta")
     ap.add_argument("--porta", type=int, default=8000, help="porta de escuta")
@@ -98,7 +114,16 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     base = data_dir()
-    if args.etapa == "bronze":
+    if args.etapa == "brutos-baixar":
+        resumo = brutos.baixar(
+            base / "raw",
+            [args.fonte] if args.fonte else brutos.FONTES,
+            args.anos,
+            args.historico,
+            args.simular,
+        )
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "bronze":
         resultados = bronze.run(
             base / "raw" / "aneel" / "interrupcoes",
             base / "bronze" / "interrupcoes",
@@ -177,6 +202,21 @@ def main(argv: list[str] | None = None) -> int:
             base / "gold", base / "silver", base / "raw"
         ).items():
             print(f"{nivel}: maior_diferenca_para_as_previsoes={maior:.6f}")
+    elif args.etapa == "prever":
+
+        def executar() -> None:
+            r = previsao.prever(base)
+            datas = [d["data"] for d in next(iter(r["divisoes"].values()))]
+            print(
+                f"emitida_em={r['emitida_em']} faltas_ate={r['faltas_ate']} "
+                f"de={datas[0]} ate={datas[-1]}",
+                flush=True,
+            )
+
+        if args.intervalo:
+            previsao.repetir(executar, args.intervalo)
+        else:
+            executar()
     elif args.etapa == "api":
         import uvicorn
 

@@ -93,5 +93,5 @@ Os resultados por ano e para até três dias de antecedência estão no [README]
 | Site e dashboard | feito | feito |
 | Cenário hipotético | não previsto | feito |
 | API | feito | feito |
-| Execução agendada | não previsto | a fazer |
-| Download automático das fontes | não | clima feito; ANEEL e IBGE a fazer |
+| Execução agendada | não previsto | feito |
+| Download automático das fontes | não | feito |

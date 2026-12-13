@@ -9,10 +9,11 @@ import ComoFunciona from "./pages/ComoFunciona.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Inicio from "./pages/Inicio.jsx";
 import Mapa from "./pages/Mapa.jsx";
+import Proximos from "./pages/Proximos.jsx";
 import Sobre from "./pages/Sobre.jsx";
 
 const GRUPOS = [
-  ["Operação", [["/mapa", "Mapa do dia"], ["/boletim", "Boletim"], ["/cenario", "Cenário"]]],
+  ["Operação", [["/proximos", "Próximos dias"], ["/mapa", "Mapa do dia"], ["/boletim", "Boletim"], ["/cenario", "Cenário"]]],
   ["Análise", [["/dashboard", "Dashboard"], ["/acertos", "Acertos e limites"]]],
   ["Projeto", [["/", "Início"], ["/como-funciona", "Como funciona"], ["/sobre", "Sobre"]]],
 ];
@@ -46,6 +47,7 @@ export default function App() {
         {meta && (
           <Routes>
             <Route path="/" element={<Inicio meta={meta} />} />
+            <Route path="/proximos" element={<Proximos meta={meta} />} />
             <Route path="/mapa" element={<Mapa meta={meta} />} />
             <Route path="/boletim" element={<Boletim meta={meta} />} />
             <Route path="/cenario" element={<Cenario meta={meta} />} />

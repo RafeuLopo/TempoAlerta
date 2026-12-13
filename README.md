@@ -4,6 +4,20 @@ Previsão de risco de interrupções no fornecimento de energia elétrica na reg
 
 A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está em [`legacy/`](legacy/) e na tag `v1.0-legacy`. A [evolução do projeto](docs/evolucao.md) compara as duas versões.
 
+## Para que serve
+
+O modelo indica com antecedência em quais regiões o dia tende a ter muito mais faltas de energia que o habitual (um **dia ruim**), informação útil para planejar equipes de atendimento e avisar consumidores.
+
+Dia ruim é raro, por isso um alerta dado ao acaso não se confirma metade das vezes: confirma-se na mesma proporção em que os dias ruins acontecem. Nas zonas e sub-regiões em 2026 (janeiro a setembro) houve 168 ocorrências de dia ruim, cada uma sendo um dia em uma região, 8% do total. Com o mesmo número de alertas:
+
+| Como alertar | Alertas confirmados | De 168 |
+|---|---|---|
+| Ao acaso | 8% | cerca de 13 |
+| Só pela rajada de vento prevista | 17% | cerca de 29 |
+| Pelo modelo | 42% | cerca de 70 |
+
+O aviso serve para se preparar, mas não é uma certeza: mais da metade dos alertas não se confirma, e a falta de aviso não garante um dia tranquilo. Os demais anos e divisões estão nos [resultados](#resultados-do-modelo-por-região).
+
 ## Dados
 
 | Fonte | Uso | Licença ou condição |
@@ -13,9 +27,18 @@ A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está em [`l
 | IBGE, CNEFE 2022, malha de setores e agregados do Censo 2022 | endereços, população e domicílios | dados abertos |
 | Open-Meteo, ECMWF IFS 9 km e GFS | clima histórico e previsão | CC BY 4.0; uso gratuito apenas não comercial |
 
-### Download manual
+### Download
 
-Cada arquivo vai para o caminho indicado, relativo a `data/raw/`:
+`brutos-baixar` obtém os arquivos da ANEEL e do IBGE, cerca de 4,5 GB, e grava cada um no caminho usado pelas etapas seguintes:
+
+```
+python -m tempo_alerta brutos-baixar --simular    # lista o que falta, sem baixar
+python -m tempo_alerta brutos-baixar
+```
+
+Um arquivo que já existe com o mesmo tamanho publicado na fonte é mantido, então repetir o comando baixa só o que falta ou mudou. `--fonte aneel` ou `--fonte ibge` restringe a origem, `--anos 2026` restringe os arquivos de interrupções e `--historico` inclui os geodatabases de 2019 a 2024, cerca de 11 GB, usados por `silver-rede`.
+
+Para conferir ou baixar à mão, os caminhos são relativos a `data/raw/`:
 
 | Fonte | Endereço | Destino |
 |---|---|---|
@@ -27,7 +50,7 @@ Cada arquivo vai para o caminho indicado, relativo a `data/raw/`:
 | Agregados do Censo por setor | [ftp.ibge.gov.br](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/Agregados_por_Setor_csv/) | `ibge/agregados/` |
 | Clima e previsão | [open-meteo.com](https://open-meteo.com/en/docs/historical-forecast-api) | obtido pela API (`clima-baixar`), em `raw/openmeteo/ecmwf_ifs/`; sem arquivo manual |
 
-Baixe o CNEFE de todo município que tenha ao menos um setor censitário com centroide dentro de um polígono de conjunto: os 24 municípios da área da Eletropaulo e 12 vizinhos tocados pelas bordas (Aracariguama, Cabreúva, Caieiras, Ferraz de Vasconcelos, Guarulhos, Ibiúna, Itanhaém, Itaquaquecetuba, Jundiaí, Miracatu, Pedro de Toledo e São Roque). O comando `silver-geo` interrompe a execução e lista os municípios cujo arquivo estiver faltando.
+O CNEFE é necessário para todo município que tenha ao menos um setor censitário com centroide dentro de um polígono de conjunto: os 24 municípios da área da Eletropaulo e 12 vizinhos tocados pelas bordas (Aracariguama, Cabreúva, Caieiras, Ferraz de Vasconcelos, Guarulhos, Ibiúna, Itanhaém, Itaquaquecetuba, Jundiaí, Miracatu, Pedro de Toledo e São Roque). `brutos-baixar` calcula essa lista a partir do geodatabase e da malha de setores, e `silver-geo` interrompe a execução se algum arquivo estiver faltando.
 
 ### Geodatabases de outras distribuidoras
 
@@ -64,6 +87,7 @@ Requer Python 3.11 ou superior.
 pip install -e ".[dev]"
 python -m pytest
 
+python -m tempo_alerta brutos-baixar
 python -m tempo_alerta bronze
 python -m tempo_alerta silver --agente ELETROPAULO
 python -m tempo_alerta silver-geo
@@ -90,6 +114,7 @@ python -m tempo_alerta mapa-regioes
 python -m tempo_alerta gold-serving
 python -m tempo_alerta cenario-modelo
 python -m tempo_alerta avaliar-antecedencia
+python -m tempo_alerta prever
 ```
 
 ### Site e API
@@ -103,13 +128,14 @@ npm --prefix web run build
 python -m tempo_alerta api
 ```
 
-O site abre em `http://127.0.0.1:8000` e a documentação da API em `/docs`. Ele tem o mapa do dia, o boletim, o cenário, o dashboard, os acertos e limites e as páginas sobre o projeto. Durante o desenvolvimento, `npm --prefix web run dev` serve o site com recarga automática e repassa `/api` para a porta 8000.
+O site abre em `http://127.0.0.1:8000` e a documentação da API em `/docs`. Ele tem os próximos dias, o mapa do dia, o boletim, o cenário, o dashboard, os acertos e limites e as páginas sobre o projeto. Durante o desenvolvimento, `npm --prefix web run dev` serve o site com recarga automática e repassa `/api` para a porta 8000.
 
 | Rota | Conteúdo |
 |---|---|
 | `/api/meta` | divisões, regiões, datas e limites dos avisos |
 | `/api/regioes/{divisao}` | polígonos em GeoJSON |
 | `/api/dias/{data}` | previsão de cada região no dia e resumo da semana |
+| `/api/previsao` | previsão de hoje e dos próximos 3 dias, com o instante de emissão |
 | `/api/series/{divisao}` | série diária de uma região |
 | `/api/destaques` | dias com mais faltas em relação ao habitual |
 | `/api/metricas` | métricas do modelo por divisão e ano |
@@ -131,13 +157,21 @@ O site abre em `http://127.0.0.1:8000` e a documentação da API em `/docs`. Ele
 
 `avaliar-antecedencia` mede o modelo por região em 2026 de 1 a 3 dias à frente. Na primeira execução baixa do Open-Meteo as previsões do GFS emitidas com essa antecedência, organizadas em `silver/clima_antecipado`; como o ECMWF não guarda as suas, a diferença do GFS é aplicada aos dois.
 
+`prever` baixa a previsão atual do ECMWF e do GFS no Open-Meteo, aplica o modelo mais recente salvo por `cenario-modelo` e grava em `gold/serving/previsao.json` o dia ruim de cada região para hoje e os próximos 3 dias. A página "Próximos dias" do site mostra o resultado. As faltas recentes usadas como entrada são as últimas publicadas pela ANEEL, e a data delas acompanha a previsão (ver [atraso dos dados públicos](#atraso-dos-dados-públicos)).
+
+A execução agendada é opcional e fica desligada por padrão. Para atualizar a cada 24 horas, deixe o processo rodando; encerrá-lo desativa o agendamento. No Windows, o Agendador de Tarefas também pode chamar `python -m tempo_alerta prever` uma vez por dia.
+
+```
+python -m tempo_alerta prever --intervalo 24
+```
+
 `silver-observacoes` grava em `silver/obs_inmet` e `silver/obs_metar` as rajadas medidas nas estações do INMET e nos boletins dos aeroportos, a partir dos arquivos de `data/raw/inmet` e `data/raw/metar`, baixados pelo [notebook 02](notebooks/02_rajadas_modelos_observacoes.ipynb). Essas observações e o ICON servem à comparação das rajadas e não entram no modelo.
 
 `silver-rede` resume a rede elétrica de cada conjunto a partir dos geodatabases em `data/raw/aneel/bdgd/` e `bdgd/historico/`, uma versão por ano.
 
 `clima-baixar` consulta o Open-Meteo respeitando os limites do plano gratuito (600 chamadas por minuto, 5.000 por hora e 10.000 por dia); ao esgotar o orçamento diário ele para, e a execução seguinte retoma do ponto onde parou. `--simular` lista o que falta e o custo estimado, e `--limite N` restringe o número de requisições. `--modelo` aceita `ecmwf_ifs` (padrão), `gfs_seamless` e `icon_seamless`; os três dividem o mesmo orçamento diário. `clima-pontos --municipio 3550308` restringe aos conjuntos cujo município predominante é São Paulo.
 
-Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de download manual acima. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
+Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
 
 ## Resultados do modelo por região
 
@@ -162,6 +196,17 @@ Com o clima previsto de 1 a 3 dias antes, em 2026. Com mais antecedência, o mod
 | Municípios | 37% | 35% | 34% |
 | Distritos | 38% | 37% | 36% |
 
+### Atraso dos dados públicos
+
+O modelo considera as faltas conhecidas até a antevéspera, como teria uma distribuidora com os próprios dados. A ANEEL publica com meses de atraso, por isso `prever` usa as últimas faltas publicadas. Acerto medido em zonas e sub-regiões em outras condições, só como referência:
+
+| Faltas recentes | 2023 | 2024 | 2025 | 2026 (jan. a set.) |
+|---|---|---|---|---|
+| Até a antevéspera (modelo do projeto) | 50% | 58% | 52% | 42% |
+| Modelo do projeto com faltas de 74 dias antes | 35% | 50% | 43% | 28% |
+| Modelo treinado com 62 dias de atraso | 37% | 52% | 42% | 38% |
+| Modelo treinado sem faltas recentes | 39% | 53% | 38% | 36% |
+
 Limites:
 
 - em zonas, cerca de metade dos alertas não se confirma;
@@ -183,8 +228,8 @@ Limites:
 | `gold/serving` | concluída |
 | Site com mapa por dia, dashboard e cenário hipotético | concluída |
 | API FastAPI opcional | concluída |
-| Execução agendada a cada 6 h, configurável e desativável | a fazer |
-| Comando de download dos dados brutos da ANEEL e do IBGE | a fazer |
+| Execução agendada a cada 24 h, configurável e desativável | concluída |
+| Comando de download dos dados brutos da ANEEL e do IBGE | concluída |
 | Confirmação em dados posteriores a setembro de 2026 | aguarda a ANEEL |
 | Release da versão 2 | a fazer |
 
