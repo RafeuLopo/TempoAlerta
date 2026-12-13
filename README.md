@@ -84,6 +84,7 @@ python -m tempo_alerta clima-baixar --modelo gfs_seamless
 python -m tempo_alerta silver-clima --modelo gfs_seamless
 python -m tempo_alerta avaliar-regioes --nivel zonas
 python -m tempo_alerta mapa-regioes
+python -m tempo_alerta avaliar-vespera
 ```
 
 `gold-analytics` requer o DuckDB (grupo `consulta`, incluído em `dev`). Ele gera `gold/analytics` (fato `fato_interrupcao`, dimensões `dim_conjunto`, `dim_causa` e `dim_tempo`, e os agregados `agg_conjunto_dia_causa` e `agg_mes_causa`) e o catálogo `data/gold/catalogo.duckdb`, com visões nos esquemas `silver` e `analytics`. Os horários das interrupções são locais e o clima é gravado em UTC; a visão `silver.clima_conjunto` entrega o clima de cada conjunto em hora local.
@@ -94,11 +95,44 @@ python -m tempo_alerta mapa-regioes
 
 `mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 
+`avaliar-vespera` mede o modelo por região em 2026 quando o dia previsto usa a previsão feita na véspera. Na primeira execução baixa do Open-Meteo a previsão do GFS emitida um dia antes; como o ECMWF não guarda a sua, a diferença do GFS é aplicada aos dois.
+
 `silver-rede` resume a rede elétrica de cada conjunto a partir dos geodatabases em `data/raw/aneel/bdgd/` e `bdgd/historico/`, uma versão por ano.
 
 `clima-baixar` consulta o Open-Meteo respeitando os limites do plano gratuito (600 chamadas por minuto, 5.000 por hora e 10.000 por dia); ao esgotar o orçamento diário ele para, e a execução seguinte retoma do ponto onde parou. `--simular` lista o que falta e o custo estimado, e `--limite N` restringe o número de requisições. `--modelo` aceita `ecmwf_ifs` (padrão), `gfs_seamless` e `icon_seamless`; os três dividem o mesmo orçamento diário. `clima-pontos --municipio 3550308` restringe aos conjuntos cujo município predominante é São Paulo.
 
 Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a tabela de download manual acima. Os comandos leem e gravam em `data/`; o diretório pode ser trocado com a variável de ambiente `TEMPO_ALERTA_DATA`.
+
+## Resultados do modelo por região
+
+Cada ano é previsto por um modelo treinado só com os anteriores, com as faltas conhecidas até a antevéspera. O acerto é a fração dos alertas que se confirmam quando há tantos alertas quantos dias ruins.
+
+| Divisão | 2023 | 2024 | 2025 | 2026 (jan. a set.) |
+|---|---|---|---|---|
+| Zonas e sub-regiões | 50% | 58% | 52% | 42% |
+| Sub-regiões | 52% | 61% | 55% | 48% |
+| Municípios | 44% | 55% | 48% | 37% |
+| Distritos | 46% | 50% | 44% | 38% |
+| Conjuntos | 34% | 42% | 39% | 35% |
+| Frequência de dias ruins em zonas | 14% | 18% | 9% | 8% |
+| Só a rajada de vento, em zonas | 25% | 30% | 36% | 17% |
+
+Com a previsão feita na véspera, em 2026:
+
+| Divisão | Curtíssimo prazo | Véspera |
+|---|---|---|
+| Zonas e sub-regiões | 41% | 42% |
+| Sub-regiões | 48% | 43% |
+| Municípios | 37% | 37% |
+| Distritos | 38% | 38% |
+
+Limites:
+
+- em zonas, cerca de metade dos alertas não se confirma;
+- nos dias ruins, o previsto em zonas fica entre 75% e 85% do observado;
+- as sub-regiões têm poucos dias ruins em 2026 (40), e o número delas oscila mais;
+- as entradas foram escolhidas olhando os resultados de 2023 a 2026, então o teste sem essa influência são os meses posteriores a setembro de 2026;
+- as faltas até a antevéspera precisam estar disponíveis, e os arquivos públicos da ANEEL chegam com mais atraso que isso.
 
 ## Roteiro
 
@@ -121,8 +155,8 @@ Os demais arquivos de `data/raw/` ainda são baixados manualmente, conforme a ta
 | API FastAPI opcional | a fazer |
 | Execução agendada a cada 6 h, configurável e desativável | a fazer |
 | Comando de download dos dados brutos | a fazer |
-| GFS e ICON como fontes adicionais de rajada (o ECMWF subestima temporais rápidos) | pendente |
-| Resultados no README e release da versão 2 | a fazer |
+| GFS no modelo por região (o ICON não melhorou o resultado) | concluída |
+| Release da versão 2 | a fazer |
 
 ## Modelagem prevista
 

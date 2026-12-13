@@ -4,7 +4,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from tempo_alerta import regioes
+from tempo_alerta import regioes, vespera
 
 
 def test_nome_da_regiao_separa_capital_por_zona_e_resto_por_sub_regiao():
@@ -90,3 +90,12 @@ def test_ler_gfs_alinha_a_hora_local_e_deixa_nulo_o_que_falta(tmp_path):
     resumo = regioes.resumo_gfs(horas, np.array([[1.0]]))
     assert np.isnan(resumo["gfs_rajada_max"][0, 0])
     assert resumo["gfs_rajada_max"][0, 1] == 30.0
+
+
+def test_entradas_da_vespera_mantem_os_dias_anteriores_no_curtissimo_prazo():
+    curto = {nome: np.array([[10.0]]) for nome in ("chuva_soma", "chuva_7d", "chuva_30d", "chuva_vespera")}
+    previsao = {nome: np.array([[4.0]]) for nome in curto}
+    saida = vespera.entradas_da_vespera(curto, previsao)
+    assert saida["chuva_soma"][0, 0] == 4.0
+    assert saida["chuva_vespera"][0, 0] == 10.0
+    assert saida["chuva_7d"][0, 0] == 4.0

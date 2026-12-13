@@ -263,7 +263,7 @@ def resumo_gfs(horas: dict[str, np.ndarray], peso: np.ndarray) -> dict[str, np.n
     return {f"gfs_{k}": np.where(tem, v, np.nan) for k, v in saida.items()}
 
 
-def _entradas(
+def montar_entradas(
     features: pa.Table,
     gfs: dict[str, np.ndarray],
     observado: np.ndarray,
@@ -395,7 +395,7 @@ def avaliar_regioes(
     else:
         soma, treinado, peso = None, observado, media
     gfs = ler_gfs(silver_dir, codigos, dias)
-    entradas = _entradas(features, gfs, treinado, peso, dias, atraso_dias)
+    entradas = montar_entradas(features, gfs, treinado, peso, dias, atraso_dias)
     ano_anterior = entradas["normal_365d"]
     base = np.log(np.maximum(ano_anterior, 0.5))
     com_historia = ~np.isnan(ano_anterior[0])
