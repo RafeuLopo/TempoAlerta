@@ -5,6 +5,7 @@ import MapaRegioes from "../../componentes/MapaRegioes.jsx";
 import { numero, TONS } from "../../formato.js";
 import { composicao, GRUPOS } from "./causas.js";
 import { METRICAS, somar } from "./metricas.js";
+import { nomeDoPeriodo, umAnoAntes } from "./periodo.js";
 
 const LIMITE_DE_LINHAS = 15;
 const porcentagem = (v) => `${numero(100 * v, v < 0.01 ? 1 : 0)}%`;
@@ -16,7 +17,7 @@ function faixas(valores) {
 }
 
 /** O que mais se destaca no ano, escrito a partir dos números. */
-function Manchete({ regioes, total, ano }) {
+function Manchete({ regioes, total, quando }) {
   const horas = METRICAS[0];
   const pior = regioes.reduce((a, b) => (horas.de(b) > horas.de(a) ? b : a));
   const tempo = composicao(total.causas, "consumidores_hora")[0];
@@ -24,7 +25,7 @@ function Manchete({ regioes, total, ano }) {
   return (
     <section className="manchete-painel">
       <h2>
-        Em {ano}, quem mais ficou sem luz foi {pior.regiao}: {horas.formatar(horas.de(pior))} por
+        {quando}: quem mais ficou sem luz foi {pior.regiao}, com {horas.formatar(horas.de(pior))} por
         consumidor, {numero(horas.de(pior) / horas.de(total), 1)}× a média da área.
       </h2>
       <p>
@@ -76,27 +77,32 @@ function Composicao({ regioes, aoEscolher }) {
   );
 }
 
-export default function Panorama({ divisao, ano, aoEscolher }) {
+export default function Panorama({ divisao, periodo, historico, aoEscolher }) {
   const [metrica, setMetrica] = useState("horas");
-  const { dados: regioes, erro } = useApi(`/api/panorama/${divisao}?ano=${ano}`);
-  const { dados: anterior } = useApi(`/api/panorama/area?ano=${ano - 1}`);
-  const { dados: area } = useApi(`/api/panorama/area?ano=${ano}`);
+  const rota = (nivel, p) => `/api/panorama/${nivel}?de=${p.de}&ate=${p.ate}`;
+  const antesDe = { de: umAnoAntes(periodo.de), ate: umAnoAntes(periodo.ate) };
+  const comparavel = antesDe.de >= historico.de;
+  const { dados: regioes, erro } = useApi(rota(divisao, periodo));
+  const { dados: anterior } = useApi(comparavel ? rota("area", antesDe) : null);
+  const { dados: area } = useApi(rota("area", periodo));
   const { dados: geojson } = useApi(`/api/regioes/${divisao}`);
   if (erro) return <p className="estado">{erro}</p>;
-  if (!regioes?.length || !area?.length || !geojson) return <p className="estado">Carregando…</p>;
+  if (!regioes || !area || !geojson) return <p className="estado">Carregando…</p>;
+  if (!regioes.length || !area.length) return <p className="estado">Sem interrupções registradas no período.</p>;
 
+  const quando = nomeDoPeriodo(periodo, historico);
   const total = somar(area);
-  const antes = anterior?.length && ano !== "2026" ? somar(anterior) : null;
+  const antes = comparavel && anterior?.length ? somar(anterior) : null;
   const m = METRICAS.find((x) => x.id === metrica);
   const ordenadas = [...regioes].sort((a, b) => m.de(b) - m.de(a));
   const tom = faixas(regioes.map(m.de));
   const porNome = new Map(regioes.map((r) => [r.regiao, r]));
   const nota = (x) =>
-    antes ? `${x.formatar(x.de(antes))} em ${ano - 1}` : ano === "2026" ? "janeiro a setembro" : "na área toda";
+    antes ? `${x.formatar(x.de(antes))} um ano antes` : "na área toda";
 
   return (
     <>
-      <Manchete regioes={regioes} total={total} ano={ano} />
+      <Manchete regioes={regioes} total={total} quando={quando} />
       <Indicadores
         itens={METRICAS.filter((x) => x.id !== "faltas").map((x) => ({
           titulo: x.nome, valor: x.formatar(x.de(total)), unidade: x.unidade, nota: nota(x),
@@ -141,7 +147,8 @@ export default function Panorama({ divisao, ano, aoEscolher }) {
 
       <p className="nota">
         Sem interrupções programadas. As somas por região são estimativas pela parcela de endereços
-        de cada conjunto. Os consumidores são os do último ano registrado, e as medidas por
+        de cada conjunto. Cada interrupção conta no dia em que começou. Os consumidores são os do
+        último ano registrado, e as medidas por
         consumidor não são os indicadores oficiais DEC e FEC da ANEEL.
       </p>
     </>

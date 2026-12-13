@@ -9,19 +9,19 @@ export const METRICAS = [
     id: "horas", nome: "Horas sem luz", unidade: "por consumidor",
     de: (r) => r.ConsumidoresHora / r.consumidores,
     formatar: (v) => `${numero(v, 1)} h`,
-    explica: "Horas que um consumidor médio da região ficou sem luz no ano.",
+    explica: "Horas que um consumidor médio da região ficou sem luz no período.",
   },
   {
     id: "vezes", nome: "Vezes sem luz", unidade: "por consumidor",
     de: (r) => r.ConsumidoresAfetados / r.consumidores,
     formatar: (v) => `${numero(v, 1)}×`,
-    explica: "Quantas vezes um consumidor médio da região ficou sem luz no ano.",
+    explica: "Quantas vezes um consumidor médio da região ficou sem luz no período.",
   },
   {
     id: "faltas", nome: "Faltas", unidade: "por mil consumidores",
     de: (r) => (1000 * r.Ocorrencias) / r.consumidores,
-    formatar: (v) => numero(v),
-    explica: "Ocorrências no ano para cada mil consumidores.",
+    formatar: (v) => numero(v, v < 10 ? 1 : 0),
+    explica: "Ocorrências no período para cada mil consumidores.",
   },
   {
     id: "longas", nome: "Mais de 24 h", unidade: "das interrupções",

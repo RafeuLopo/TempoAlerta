@@ -10,8 +10,8 @@ Junta as saídas de `avaliar-regioes` de todas as divisões em `gold/serving`:
 - `clima_regioes.parquet`: o mesmo por divisão e região, com os conjuntos ponderados pelos
   endereços que têm na região;
 - `historico.parquet`: ocorrências, registros, duração, consumidores afetados, consumidores-hora
-  e registros com mais de `MINUTOS_FALTA_LONGA` por divisão, região, mês e grupo de causa, a
-  partir de `ANO_INICIAL_HISTORICO`;
+  e registros com mais de `MINUTOS_FALTA_LONGA` por divisão, região, dia de início e grupo de
+  causa, a partir de `ANO_INICIAL_HISTORICO`;
 - `consumidores.parquet`: consumidores ativos de cada região, pela parcela de endereços de cada
   conjunto, no último ano com registros do conjunto.
 
@@ -136,27 +136,30 @@ def gerar_clima(dados: Path) -> int:
 
 def historico_por_regiao(
     linhas: list[tuple], codigos: list[str], nomes: list[str], contagem: np.ndarray
-) -> list[dict]:
+) -> pa.Table:
     """Reparte as somas por conjunto entre as regiões.
 
-    `linhas` traz (conjunto, ano, mês, causa e um valor para cada um de `CAMPOS_HISTORICO`) e
+    `linhas` traz (conjunto, data, causa e um valor para cada um de `CAMPOS_HISTORICO`) e
     `contagem` é a matriz região × conjunto com a parcela de cada conjunto que cai na região.
     """
     indice = {c: i for i, c in enumerate(codigos)}
-    somas: dict[tuple, np.ndarray] = {}
-    for conjunto, ano, mes, causa, *valores in linhas:
-        if conjunto in indice:
-            vetor = somas.setdefault((ano, mes, causa), np.zeros((len(codigos), len(CAMPOS_HISTORICO))))
-            vetor[indice[conjunto]] += valores
-    saida = []
-    for (ano, mes, causa), vetor in sorted(somas.items()):
-        for nome, somado in zip(nomes, contagem @ vetor):
-            valores = dict(zip(CAMPOS_HISTORICO, map(float, somado)))
-            if valores["Registros"] > 0:
-                saida.append(
-                    {"Regiao": nome, "Ano": ano, "Mes": mes, "GrupoCausa": causa, **valores}
-                )
-    return saida
+    linhas = [linha for linha in linhas if linha[0] in indice]
+    chaves = sorted({(data, causa) for _, data, causa, *_ in linhas})
+    posicao = {chave: i for i, chave in enumerate(chaves)}
+    somas = np.zeros((len(chaves), len(codigos), len(CAMPOS_HISTORICO)), dtype=np.float32)
+    for conjunto, data, causa, *valores in linhas:
+        somas[posicao[data, causa], indice[conjunto]] += np.array(valores, dtype=np.float32)
+    por_regiao = np.einsum("rc,kcf->krf", contagem.astype(np.float32), somas, optimize=True)
+    k, r = np.nonzero(por_regiao[..., CAMPOS_HISTORICO.index("Registros")] > 0)
+    valores = por_regiao[k, r]
+    return pa.table(
+        {
+            "Regiao": pa.array([nomes[i] for i in r], pa.string()),
+            "Data": pa.array([chaves[i][0] for i in k], pa.date32()),
+            "GrupoCausa": pa.array([chaves[i][1] for i in k], pa.string()),
+            **{campo: valores[:, j] for j, campo in enumerate(CAMPOS_HISTORICO)},
+        }
+    )
 
 
 def gerar_historico(dados: Path) -> int:
@@ -167,7 +170,7 @@ def gerar_historico(dados: Path) -> int:
     fato = (analytics / "fato_interrupcao" / "part-0.parquet").as_posix()
     causa = (analytics / "dim_causa" / "part-0.parquet").as_posix()
     linhas = duckdb.execute(
-        "SELECT f.CodConjunto, year(f.HoraInicio), month(f.HoraInicio), c.GrupoCausa, "
+        "SELECT f.CodConjunto, f.HoraInicio::DATE, c.GrupoCausa, "
         "count(DISTINCT f.IdOcorrencia), count(*), sum(f.DuracaoMin), "
         "sum(f.ConsumidoresAfetados), sum(f.ConsumidoresHora), "
         f"count(*) FILTER (f.DuracaoMin > {MINUTOS_FALTA_LONGA}) "
@@ -185,7 +188,7 @@ def gerar_historico(dados: Path) -> int:
     por_conjunto = np.array([ativos.get(c) or 0 for c in codigos], dtype=float)
     enderecos = regioes.ler_enderecos(dados / "silver", dados / "raw")
     poligonos = pq.read_table(serving / "regioes.parquet", columns=["Divisao", "Regiao"])
-    saida, consumidores = [], []
+    tabelas, consumidores = [], []
     for nivel in DIVISOES_COM_HISTORICO:
         nomes, contagem, _ = regioes.pesos(enderecos, nivel, codigos, fracao_minima=0)
         servidas = {r["Regiao"] for r in poligonos.to_pylist() if r["Divisao"] == nivel}
@@ -194,10 +197,9 @@ def gerar_historico(dados: Path) -> int:
             {"Divisao": nivel, "Regiao": nomes[i], "Consumidores": float(contagem[i] @ por_conjunto)}
             for i in quais
         ]
-        for linha in historico_por_regiao(
-            linhas, codigos, [nomes[i] for i in quais], contagem[quais]
-        ):
-            saida.append({"Divisao": nivel, **linha})
-    pq.write_table(pa.Table.from_pylist(saida), serving / "historico.parquet", compression="zstd")
+        tabela = historico_por_regiao(linhas, codigos, [nomes[i] for i in quais], contagem[quais])
+        tabelas.append(tabela.add_column(0, "Divisao", pa.array([nivel] * tabela.num_rows)))
+    historico = pa.concat_tables(tabelas)
+    pq.write_table(historico, serving / "historico.parquet", compression="zstd")
     pq.write_table(pa.Table.from_pylist(consumidores), serving / "consumidores.parquet")
-    return len(saida)
+    return historico.num_rows
