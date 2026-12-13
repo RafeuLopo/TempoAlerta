@@ -70,6 +70,12 @@ def test_destaques_ordenam_pela_razao(cliente):
     assert cliente.get("/api/destaques?quantos=1").json()[0]["data"] == "2025-01-02"
 
 
+def test_alertas_contam_so_os_dias_com_chance(cliente):
+    # Um alerta, em um dia com 40 faltas para uma média de 10.
+    [zonas] = cliente.get("/api/alertas").json()
+    assert (zonas["alertas"], zonas["confirmados"], zonas["dias_ruins"]) == (1, 1, 1)
+
+
 def test_historico_da_regiao(cliente):
     corpo = cliente.get("/api/historico/zonas", params={"regiao": "ABC"}).json()
     assert corpo[0]["GrupoCausa"] == "VENTO"

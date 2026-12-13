@@ -25,7 +25,7 @@ export default function Acertos() {
 
   return (
     <>
-      <Cabecalho titulo="Acertos e limites" resumo="Quanto dos alertas se confirma, ano a ano." />
+      <Cabecalho titulo="Acertos e limites" resumo="O modelo comparado a olhar só a rajada de vento e ao acaso, ano a ano." />
       <Abas opcoes={DIVISOES} atual={divisao} aoMudar={setDivisao} />
       <div className="par">
         {linhas.map((m) => (

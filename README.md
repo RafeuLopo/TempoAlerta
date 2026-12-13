@@ -113,6 +113,7 @@ O site abre em `http://127.0.0.1:8000` e a documentação da API em `/docs`. Ele
 | `/api/series/{divisao}` | série diária de uma região |
 | `/api/destaques` | dias com mais faltas em relação ao habitual |
 | `/api/metricas` | métricas do modelo por divisão e ano |
+| `/api/alertas` | alertas emitidos, confirmados e dias ruins por divisão |
 | `/api/historico/{divisao}` | interrupções por mês e causa, desde 2020 |
 | `/api/cenario/{data}` | previsão com a rajada e a chuva do dia alteradas |
 

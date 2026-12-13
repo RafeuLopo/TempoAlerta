@@ -219,6 +219,33 @@ def criar_app(base: Path, site: Path | None = None) -> FastAPI:
             if m["nivel"] in DIVISOES
         ]
 
+    @app.get("/api/alertas")
+    def alertas():
+        """Alertas emitidos e dias ruins de cada divisão, nos dias que têm chance calculada."""
+        saida = []
+        for chave, v in d.divisoes.items():
+            com_chance = np.isfinite(v["chance"])
+            if chave == "area" or not com_chance.any():
+                continue
+            ruim = (v["observado"] >= regioes.FATOR_RUIM * v["normal"]) & (
+                v["observado"] >= regioes.MINIMO_RUIM
+            )
+            ruim &= com_chance
+            alerta = np.nan_to_num(v["chance"]) >= mapa_regioes.CHANCE_ALERTA
+            anos = sorted({d.datas[i][:4] for i in np.flatnonzero(com_chance.any(axis=0))})
+            saida.append(
+                {
+                    "divisao": chave,
+                    "nome": DIVISOES[chave],
+                    "de": anos[0],
+                    "ate": anos[-1],
+                    "alertas": int(alerta.sum()),
+                    "confirmados": int((alerta & ruim).sum()),
+                    "dias_ruins": int(ruim.sum()),
+                }
+            )
+        return saida
+
     @app.get("/api/historico/{divisao}")
     def historico(divisao: str, regiao: str):
         d.regiao(divisao, regiao)
