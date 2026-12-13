@@ -4,8 +4,7 @@ Lê `gold/ml/avaliacao/regioes/<nivel>/`, gerado por `avaliar-regioes`, e grava 
 com os polígonos de cada divisão, o previsto e o observado por dia em `ANO` e as métricas do
 modelo. A página carrega o Leaflet e o mapa de fundo pela internet.
 
-O limiar de alerta de cada divisão é o que, no ano anterior a `ANO`, gera tantos alertas quantos
-foram os dias ruins.
+Há alerta quando a chance de dia ruim é de pelo menos `CHANCE_ALERTA`.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ import shapely
 from tempo_alerta import regioes
 
 ANO = 2026
+CHANCE_ALERTA = 0.5
 MODELO_HTML = Path(__file__).with_suffix(".html")
 TITULOS = (
     ("zonas", "Zonas e sub-regiões"),
@@ -69,7 +69,7 @@ def gerar_mapa(dados: Path, saida: Path) -> dict[str, int]:
                 grupos.setdefault(regioes.nome_da_regiao(nivel, m, d, c), set()).add(i)
         return {r: limpa(shapely.union_all(shapely.make_valid(shapely.from_wkb(np.array([geoms[i] for i in grupos[r]], dtype=object))), grid_size=1e-6)) for r in nomes}
 
-    pacote = {"niveis": []}
+    pacote = {"niveis": [], "corte": CHANCE_ALERTA}
     resumo = {}
     for chave, titulo in TITULOS:
         pasta = gold / "ml/avaliacao/regioes" / chave
@@ -80,18 +80,19 @@ def gerar_mapa(dados: Path, saida: Path) -> dict[str, int]:
         o, normal, p = col("Observado"), col("Normal"), col("Previsto")
         tem = (normal > 0).all(axis=1)
         nomes = [r for r, ok in zip(nomes, tem) if ok]; o, normal, p = o[tem], normal[tem], p[tem]
-        a, b = ano == ANO - 1, ano == ANO
+        b = ano == ANO
+        chance = col("Chance")[tem][:, b]
         ruim = (o >= regioes.FATOR_RUIM * normal) & (o >= regioes.MINIMO_RUIM)
-        limiar = float(np.sort((p[:, a] / normal[:, a]).ravel())[-int(ruim[:, a].sum())])
-        alerta = p[:, b] >= limiar * normal[:, b]; rb = ruim[:, b]
+        alerta, rb = chance >= CHANCE_ALERTA, ruim[:, b]
         geo = geometrias(chave, nomes)
         feicoes = [{"type": "Feature", "geometry": json.loads(shapely.to_geojson(shapely.set_precision(geo[r], 1e-4))),
                     "properties": {"i": k, "nome": f"{conj[r][0]} ({r})" if chave == "conjuntos" else r,
                                    "normal": round(float(normal[k, b][0]), 1), "alertas": int(alerta[k].sum()),
                                    "certos": int((alerta[k] & rb[k]).sum()), "ruins": int(rb[k].sum())}} for k, r in enumerate(nomes)]
         pacote["datas"] = [str(d) for d in datas[b]]
-        pacote["niveis"].append({"chave": chave, "titulo": titulo, "limiar": limiar, "metricas": pq.read_table(pasta / "metricas.parquet").to_pylist(),
+        pacote["niveis"].append({"chave": chave, "titulo": titulo, "metricas": pq.read_table(pasta / "metricas.parquet").to_pylist(),
                                  "geo": {"type": "FeatureCollection", "features": feicoes},
+                                 "chance": np.round(100 * chance).astype(int).tolist(),
                                  "obs": np.round(o[:, b]).astype(int).tolist(), "prev": np.round(p[:, b]).astype(int).tolist()})
         resumo[chave] = len(nomes)
     saida.parent.mkdir(parents=True, exist_ok=True)

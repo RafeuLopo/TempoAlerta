@@ -9,6 +9,9 @@ calendário e das faltas recentes, como desvio em relação à média dos 365 di
 As faltas usadas como entrada terminam `atraso_dias` antes do dia previsto: com 2, a previsão
 de um dia só depende do que já estava fechado na antevéspera.
 
+A chance de dia ruim de um ano vem de uma regressão logística sobre a razão entre o previsto e o
+normal, ajustada nas previsões do ano anterior, que o modelo daquele ano não usou no treino.
+
 Um dia é "ruim" quando a região tem ao menos 1,5 vez a sua média diária do ano anterior e ao
 menos 5 faltas. Os níveis `atuacao_N` dividem os conjuntos em N grupos de vizinhos.
 """
@@ -142,6 +145,22 @@ def media_anterior(valores: np.ndarray, dias: int, atraso: int = 1) -> np.ndarra
     return saida
 
 
+def ajustar_chance(razao: np.ndarray, ruim: np.ndarray, passos: int = 30) -> np.ndarray:
+    """Coeficientes (a, b) da logística P(ruim) = 1 / (1 + exp(-(a + b·ln razão))), por Newton."""
+    x = np.stack([np.ones(razao.size), np.log(razao.ravel())], axis=1)
+    y = ruim.ravel().astype(float)
+    coef = np.zeros(2)
+    for _ in range(passos):
+        p = 1 / (1 + np.exp(-x @ coef))
+        hessiana = (x * (p * (1 - p))[:, None]).T @ x + 1e-6 * np.eye(2)
+        coef += np.linalg.solve(hessiana, x.T @ (y - p))
+    return coef
+
+
+def chance_de_dia_ruim(coef: np.ndarray, razao: np.ndarray) -> np.ndarray:
+    return 1 / (1 + np.exp(-(coef[0] + coef[1] * np.log(razao))))
+
+
 def ler_enderecos(silver_dir: Path, raw_dir: Path) -> list[tuple]:
     """Linhas (conjunto, município, distrito, endereços) dos endereços dentro de conjuntos."""
     import duckdb
@@ -207,8 +226,10 @@ def avaliar_regioes(
 ) -> list[dict]:
     """Treina em anos anteriores a cada ano de `anos`, avalia nele e grava as previsões.
 
+    `Chance` fica nula no primeiro ano de `anos`, que não tem ano anterior previsto.
+
     Saídas em `gold/ml/avaliacao/regioes/<nivel>/`: `previsoes.parquet` (região, data,
-    observado, média do ano anterior e previsto) e `metricas.parquet`.
+    observado, média do ano anterior, previsto e chance de dia ruim) e `metricas.parquet`.
     """
     import lightgbm as lgb
 
@@ -289,6 +310,21 @@ def avaliar_regioes(
             }
         )
 
+    chance = np.full(observado.shape, np.nan)
+    for linha in metricas:
+        a = linha["ano_teste"]
+        if a - 1 not in anos:
+            continue
+        ref, teste = ano == a - 1, ano == a
+        tem = (normal[:, ref][:, 0] > 0) & (normal[:, teste][:, 0] > 0)
+        o, habitual = observado[np.ix_(tem, ref)], normal[np.ix_(tem, ref)]
+        coef = ajustar_chance(
+            previsto[np.ix_(tem, ref)] / habitual, (o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM)
+        )
+        chance[np.ix_(tem, teste)] = chance_de_dia_ruim(
+            coef, previsto[np.ix_(tem, teste)] / normal[np.ix_(tem, teste)]
+        )
+
     saida = ml_dir / "avaliacao" / "regioes" / nivel
     saida.mkdir(parents=True, exist_ok=True)
     avaliados = np.isin(ano, anos)
@@ -300,6 +336,7 @@ def avaliar_regioes(
                 "Observado": observado[:, avaliados].ravel(),
                 "Normal": normal[:, avaliados].ravel(),
                 "Previsto": previsto[:, avaliados].ravel(),
+                "Chance": chance[:, avaliados].ravel(),
             }
         ),
         saida / "previsoes.parquet",

@@ -28,3 +28,12 @@ def test_media_anterior_nao_usa_o_proprio_dia_nem_os_do_atraso():
     np.testing.assert_allclose(
         regioes.media_anterior(valores, 2, atraso=2), [[np.nan, np.nan, np.nan, 1.5, 3.0]]
     )
+
+
+def test_chance_de_dia_ruim_recupera_a_frequencia_observada():
+    razao = np.array([0.8] * 10 + [2.0] * 10)
+    ruim = np.array([True] * 1 + [False] * 9 + [True] * 7 + [False] * 3)
+    coef = regioes.ajustar_chance(razao, ruim)
+    np.testing.assert_allclose(
+        regioes.chance_de_dia_ruim(coef, np.array([0.8, 2.0])), [0.1, 0.7], atol=1e-4
+    )

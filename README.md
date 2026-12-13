@@ -88,7 +88,7 @@ python -m tempo_alerta mapa-regioes
 
 `gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora. `avaliar` testa cada ano de 2023 a 2026 com um modelo treinado nos anos anteriores, compara com a média histórica e com um modelo sem clima, e grava métricas, somas diárias e calibração em `gold/ml/avaliacao`. Requer o grupo `ml`.
 
-`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. Requer os grupos `ml` e `consulta`.
+`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior. Requer os grupos `ml` e `consulta`.
 
 `mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 

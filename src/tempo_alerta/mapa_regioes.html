@@ -11,14 +11,16 @@ tr.al{font-weight:700;background:#fde8e4}button,input{font:inherit;padding:4px 8
 <p><label>Divisão <select id="nivel"></select></label></p>
 <p><input type="date" id="data"> <button id="ant">◀</button> <button id="prox">▶</button></p>
 <p><button id="bPrev" class="on">Previsto</button> <button id="bObs">O que aconteceu</button></p>
-<p class="leg">Vezes o normal:<i style="background:#fee5d9"></i>&lt;1<i style="background:#fcae91"></i>1–1,25<i style="background:#fb6a4a"></i>1,25–1,5<i style="background:#cb181d"></i>≥1,5</p>
-<p>Contorno preto: alerta.</p><table id="tab"></table><h3>O modelo neste nível</h3><table id="mod"></table>
+<p class="leg" id="leg"></p>
+<p>Contorno preto: alerta (chance de dia ruim de 50% ou mais) ou, em "O que aconteceu", dia ruim.</p><table id="tab"></table><h3>O modelo neste nível</h3><table id="mod"></table>
 <h3>Acerto dos alertas em 2026</h3><p id="total"></p><table id="ac"></table>
 <p><small>Dados de 2026, de janeiro a setembro. Modelo por região e dia, com as faltas registradas até a antevéspera. O tempo usado é o da previsão de curtíssimo prazo (não a da véspera). "O que aconteceu" reparte as faltas de cada conjunto entre as regiões pela proporção de endereços, portanto é uma estimativa nas divisas. Normal: média diária dos 12 meses anteriores. Dia ruim: 1,5 vez o normal da região e ao menos 5 faltas.</small></p></aside>
 <script>const D=__DADOS__;
 const mapa=L.map('mapa');L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles © Esri'}).addTo(mapa);
 const $=id=>document.getElementById(id);let dia=0,modo='prev',N=D.niveis[0],F=[],camada=null;
-const cor=r=>r>=1.5?'#cb181d':r>=1.25?'#fb6a4a':r>=1?'#fcae91':'#fee5d9';
+const tons=['#fee5d9','#fcae91','#fb6a4a','#cb181d'];
+const faixa=(x,c)=>tons[c.filter(v=>x>=v).length];
+const legenda=(t,r)=>t+r.map((s,i)=>`<i style="background:${tons[i]}"></i>${s}`).join('');
 function nivel(k){N=D.niveis[k];F=N.geo.features.map(f=>f.properties);const fixo=F.length<=12;
  if(camada)camada.remove();
  camada=L.geoJSON(N.geo,{onEachFeature:(f,l)=>l.bindTooltip(f.properties.nome,{permanent:fixo,sticky:!fixo,direction:fixo?'center':'auto',className:fixo?'rot':''})}).addTo(mapa);
@@ -30,10 +32,13 @@ function nivel(k){N=D.niveis[k];F=N.geo.features.map(f=>f.properties);const fixo
  $('mod').innerHTML='<tr><th></th>'+M.map(m=>`<th>${m.ano_teste}</th>`).join('')+'</tr>'+[['Dias ruins que ocorrem',m=>pc(m.frequencia_dias_ruins)],['Alertas do modelo que acertam',m=>pc(m.acerto_modelo)],['Alertas só pela rajada',m=>pc(m.acerto_rajada)],['Erro médio (faltas por dia)',m=>m.erro_medio.toFixed(1)],['Previsto nos dias ruins, do real',m=>pc(m.previsto_sobre_observado_nos_dias_ruins)]].map(([t,f])=>`<tr><td>${t}</td>${M.map(m=>`<td>${f(m)}</td>`).join('')}</tr>`).join('');
  desenha()}
 function desenha(){
- const v=N[modo],al=p=>v[p.i][dia]>=(modo==='prev'?N.limiar:1.5)*p.normal&&(modo==='prev'||v[p.i][dia]>=5);
- camada.setStyle(f=>{const p=f.properties;return{fillColor:cor(v[p.i][dia]/p.normal),fillOpacity:.75,color:al(p)?'#000':'#fff',weight:al(p)?2.5:1}});
+ const prev=modo==='prev',al=p=>prev?N.chance[p.i][dia]>=100*D.corte:N.obs[p.i][dia]>=1.5*p.normal&&N.obs[p.i][dia]>=5;
+ const cor=p=>prev?faixa(N.chance[p.i][dia],[20,35,50]):faixa(N.obs[p.i][dia]/p.normal,[1,1.25,1.5]);
+ const ordem=p=>prev?N.chance[p.i][dia]:N.obs[p.i][dia]/p.normal;
+ $('leg').innerHTML=prev?legenda('Chance de dia ruim:',['&lt;20%','20–35%','35–50%','≥50%']):legenda('Vezes o normal:',['&lt;1','1–1,25','1,25–1,5','≥1,5']);
+ camada.setStyle(f=>{const p=f.properties;return{fillColor:cor(p),fillOpacity:.75,color:al(p)?'#000':'#fff',weight:al(p)?2.5:1}});
  camada.eachLayer(l=>{if(al(l.feature.properties))l.bringToFront()});
- $('tab').innerHTML='<tr><th>Região</th><th>Normal</th><th>Previsto</th><th>Real</th></tr>'+F.slice().sort((a,b)=>v[b.i][dia]/b.normal-v[a.i][dia]/a.normal).map(p=>`<tr class="${al(p)?'al':''}"><td>${p.nome}</td><td>${Math.round(p.normal)}</td><td>${N.prev[p.i][dia]}</td><td>${N.obs[p.i][dia]}</td></tr>`).join('');
+ $('tab').innerHTML='<tr><th>Região</th><th>Normal</th><th>Previsto</th><th>Chance</th><th>Real</th></tr>'+F.slice().sort((a,b)=>ordem(b)-ordem(a)).map(p=>`<tr class="${al(p)?'al':''}"><td>${p.nome}</td><td>${Math.round(p.normal)}</td><td>${N.prev[p.i][dia]}</td><td>${N.chance[p.i][dia]}%</td><td>${N.obs[p.i][dia]}</td></tr>`).join('');
  $('data').value=D.datas[dia]}
 $('nivel').innerHTML=D.niveis.map((n,i)=>`<option value="${i}">${n.titulo}</option>`).join('');$('nivel').onchange=e=>nivel(+e.target.value);
 const inp=$('data');inp.min=D.datas[0];inp.max=D.datas[D.datas.length-1];
