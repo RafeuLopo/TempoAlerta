@@ -11,7 +11,7 @@ A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está em [`l
 | ANEEL, interrupções de energia elétrica (2017 a 2026) | registros de interrupção de todas as distribuidoras | ODbL |
 | ANEEL, geodatabase da Enel SP (camada `CONJ`) | polígonos dos conjuntos | dados abertos |
 | IBGE, CNEFE 2022, malha de setores e agregados do Censo 2022 | endereços, população e domicílios | dados abertos |
-| Open-Meteo, ECMWF IFS 9 km | clima histórico e previsão | CC BY 4.0; uso gratuito apenas não comercial |
+| Open-Meteo, ECMWF IFS 9 km e GFS | clima histórico e previsão | CC BY 4.0; uso gratuito apenas não comercial |
 
 ### Download manual
 
@@ -80,6 +80,8 @@ python -m tempo_alerta silver-clima --modelo gfs_seamless
 python -m tempo_alerta gold-analytics
 python -m tempo_alerta gold-ml
 python -m tempo_alerta avaliar --alvo ocorrencias_vv
+python -m tempo_alerta clima-baixar --modelo gfs_seamless
+python -m tempo_alerta silver-clima --modelo gfs_seamless
 python -m tempo_alerta avaliar-regioes --nivel zonas
 python -m tempo_alerta mapa-regioes
 ```
@@ -88,7 +90,7 @@ python -m tempo_alerta mapa-regioes
 
 `gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora. `avaliar` testa cada ano de 2023 a 2026 com um modelo treinado nos anos anteriores, compara com a média histórica e com um modelo sem clima, e grava métricas, somas diárias e calibração em `gold/ml/avaliacao`. Requer o grupo `ml`.
 
-`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior. Requer os grupos `ml` e `consulta`.
+`avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. As entradas são o clima do dia previsto (ECMWF e GFS) e da véspera, a chuva acumulada em 7 e 30 dias, o calendário e as faltas recentes. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, o modelo é treinado por distrito (ou município, fora dos distritos) e as previsões são somadas. Precisa de `silver/clima_gfs`. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior. Requer os grupos `ml` e `consulta`.
 
 `mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 

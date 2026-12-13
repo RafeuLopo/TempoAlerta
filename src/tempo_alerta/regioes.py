@@ -4,8 +4,12 @@ Cada região é uma soma ponderada de conjuntos: o peso é a parcela dos endere�
 que fica na região, segundo o setor censitário de cada endereço. Nas divisões que cortam
 conjuntos, o observado por região é portanto uma estimativa.
 
-O modelo prevê o número de faltas da região no dia a partir do clima previsto para o dia, do
-calendário e das faltas recentes, como desvio em relação à média dos 365 dias anteriores.
+O modelo prevê o número de faltas da região no dia a partir do clima previsto para o dia (ECMWF
+e GFS) e para a véspera, da chuva acumulada em 7 e 30 dias, do calendário e das faltas recentes,
+como desvio em relação à média dos 365 dias anteriores. Nas divisões formadas por distritos
+inteiros (`NIVEIS_SOMADOS`), o modelo é treinado por distrito, ou município fora dos distritos, e
+as previsões são somadas na região; nas demais, é treinado nas próprias regiões. O GFS é lido de
+`silver/clima_gfs`; antes do início dos seus dados, as entradas dele ficam ausentes.
 As faltas usadas como entrada terminam `atraso_dias` antes do dia previsto: com 2, a previsão
 de um dia só depende do que já estava fechado na antevéspera.
 
@@ -45,6 +49,12 @@ MUNICIPIOS_POR_SUB_REGIAO = {
     "Itapecerica da Serra|Embu-Guaçu|São Lourenço da Serra|Juquitiba",
 }
 CAPITAL = "São Paulo"
+# Divisões em que cada região é uma união de pares (município, distrito).
+NIVEIS_SOMADOS = ("zonas", "sub_regioes", "municipios", "distritos")
+# Horário de São Paulo em relação ao UTC, sem horário de verão desde 2019.
+FUSO_HORAS = -3
+VARIAVEIS_GFS = {"rajada": "VentoRajadaKmh", "vento": "VentoMedioKmh",
+                 "chuva": "PrecipitacaoMm", "cape": "CapeJkg"}
 ATUACOES = (5, 10, 20, 40)
 NIVEIS = ("zonas", "area", "sub_regioes", "municipios", "distritos", "conjuntos",
           *(f"atuacao_{k}" for k in ATUACOES))
@@ -161,6 +171,122 @@ def chance_de_dia_ruim(coef: np.ndarray, razao: np.ndarray) -> np.ndarray:
     return 1 / (1 + np.exp(-(coef[0] + coef[1] * np.log(razao))))
 
 
+def unidades_finas(enderecos: list[tuple]) -> list[tuple]:
+    """Endereços com o par município e distrito no lugar do município, para agrupar por ele."""
+    return [(c, None if m is None else f"{m} / {d}", None, n) for c, m, d, n in enderecos]
+
+
+def matriz_de_soma(
+    enderecos: list[tuple], nivel: str, regioes: list[str], finas: list[str]
+) -> np.ndarray:
+    """Matriz região × unidade fina com 1 onde a unidade faz parte da região do `nivel`."""
+    soma = np.zeros((len(regioes), len(finas)))
+    linha = {nome: i for i, nome in enumerate(regioes)}
+    coluna = {nome: i for i, nome in enumerate(finas)}
+    for conjunto, municipio, distrito, _ in enderecos:
+        regiao = nome_da_regiao(nivel, municipio, distrito, conjunto)
+        unidade = f"{municipio} / {distrito}"
+        if regiao in linha and unidade in coluna:
+            soma[linha[regiao], coluna[unidade]] = 1
+    return soma
+
+
+def dias_antes(valores: np.ndarray, k: int) -> np.ndarray:
+    """Valor de `k` colunas antes; as primeiras repetem a primeira coluna."""
+    if k == 0:
+        return valores
+    return np.concatenate([np.repeat(valores[:, :1], k, axis=1), valores[:, :-k]], axis=1)
+
+
+def vespera_e_acumulados(clima: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Vento e chuva do dia anterior e chuva somada em 7 e 30 dias que terminam no próprio dia."""
+    chuva = clima["chuva_soma"]
+    return {
+        "rajada_max_vespera": dias_antes(clima["rajada_max"], 1),
+        "rajada_horas40_vespera": dias_antes(clima["rajada_horas40"], 1),
+        "chuva_vespera": dias_antes(chuva, 1),
+        "chuva_7d": sum(dias_antes(chuva, k) for k in range(7)),
+        "chuva_30d": sum(dias_antes(chuva, k) for k in range(30)),
+    }
+
+
+def ler_gfs(silver_dir: Path, codigos: list[str], dias: np.ndarray) -> dict[str, np.ndarray]:
+    """Arrays conjunto × dia × hora do GFS, em horário local e nulos onde não há dado.
+
+    Como nas features, a hora H usa o clima marcado em H+1.
+    """
+    origem = silver_dir / "clima_gfs"
+    if not origem.is_dir():
+        raise FileNotFoundError(
+            f"{origem} não existe; rode `clima-baixar` e `silver-clima` com --modelo gfs_seamless."
+        )
+    tabela = pq.read_table(origem, columns=["PontoId", "DataHora", *VARIAVEIS_GFS.values()])
+    pontos = pq.read_table(silver_dir / "clima_pontos" / "part-0.parquet").to_pylist()
+    ponto_de = {r["CodConjunto"]: r["PontoId"] for r in pontos}
+    distintos = sorted(set(ponto_de.values()))
+    linha = {p: i for i, p in enumerate(distintos)}
+    hora = tabela["DataHora"].to_numpy().astype("datetime64[h]") + np.timedelta64(FUSO_HORAS - 1, "h")
+    k = (hora - dias[0].astype("datetime64[h]")).astype(int)
+    i = np.array([linha.get(p, -1) for p in tabela["PontoId"].to_pylist()])
+    dentro = (i >= 0) & (k >= 0) & (k < len(dias) * 24)
+    qual = np.array([linha[ponto_de[c]] for c in codigos])
+    saida = {}
+    for nome, coluna in VARIAVEIS_GFS.items():
+        grade = np.full((len(distintos), len(dias) * 24), np.nan, dtype=np.float32)
+        grade[i[dentro], k[dentro]] = tabela[coluna].to_numpy(zero_copy_only=False)[dentro]
+        saida[nome] = grade[qual].reshape(len(codigos), len(dias), 24)
+    return saida
+
+
+def resumo_gfs(horas: dict[str, np.ndarray], peso: np.ndarray) -> dict[str, np.ndarray]:
+    """Resumo diário do GFS por região; nulo nos dias sem dado do modelo."""
+    tem = np.isfinite(horas["rajada"]).any(axis=(0, 2))
+    h = {k: np.nan_to_num(v) for k, v in horas.items()}
+    pico = h["rajada"].max(axis=2)
+    saida = {
+        "rajada_max": peso @ pico,
+        "rajada_media": peso @ h["rajada"].mean(axis=2),
+        "rajada_horas40": peso @ (h["rajada"] >= 40).sum(axis=2),
+        "rajada_horas50": peso @ (h["rajada"] >= 50).sum(axis=2),
+        "rajada_tarde": peso @ h["rajada"][:, :, 12:21].max(axis=2),
+        "rajada_pico_local": np.stack([pico[p > 0].max(axis=0) for p in peso]),
+        "parte_com_rajada50": peso @ (pico >= 50),
+        "chuva_soma": peso @ h["chuva"].sum(axis=2),
+        "chuva_max": peso @ h["chuva"].max(axis=2),
+        "vento_max": peso @ h["vento"].max(axis=2),
+        "vento_media": peso @ h["vento"].mean(axis=2),
+        "cape_max": peso @ h["cape"].max(axis=2),
+        "cape_media": peso @ h["cape"].mean(axis=2),
+    }
+    saida["rajada_area"] = np.tile(saida["rajada_max"].mean(axis=0), (len(peso), 1))
+    saida["chuva_area"] = np.tile(saida["chuva_soma"].mean(axis=0), (len(peso), 1))
+    return {f"gfs_{k}": np.where(tem, v, np.nan) for k, v in saida.items()}
+
+
+def _entradas(
+    features: pa.Table,
+    gfs: dict[str, np.ndarray],
+    observado: np.ndarray,
+    peso: np.ndarray,
+    dias: np.ndarray,
+    atraso_dias: int,
+) -> dict[str, np.ndarray]:
+    """Entradas do modelo, região × dia, para as regiões das linhas de `observado`."""
+    n_regioes = len(observado)
+    entradas = _clima_diario(features, (peso.shape[1], len(dias)), peso)
+    entradas["mes"] = np.tile(dias.astype("datetime64[M]").astype(int) % 12, (n_regioes, 1))
+    entradas["dia_semana"] = np.tile((dias.astype(int) + 3) % 7, (n_regioes, 1))
+    entradas["regiao"] = np.tile(np.arange(n_regioes)[:, None], (1, len(dias)))
+    ano_anterior = media_anterior(observado, 365, atraso_dias)
+    entradas["normal_365d"] = ano_anterior
+    for n in (1, 7, 30):
+        recentes = media_anterior(observado, n, atraso_dias)
+        entradas[f"faltas_{n}d_sobre_normal"] = recentes / np.maximum(ano_anterior, 0.5)
+    entradas.update(vespera_e_acumulados(entradas))
+    entradas.update(resumo_gfs(gfs, peso))
+    return entradas
+
+
 def ler_enderecos(silver_dir: Path, raw_dir: Path) -> list[tuple]:
     """Linhas (conjunto, município, distrito, endereços) dos endereços dentro de conjuntos."""
     import duckdb
@@ -260,28 +386,33 @@ def avaliar_regioes(
     for a in np.unique(ano)[1:]:
         normal[:, ano == a] = observado[:, ano == a - 1].mean(axis=1, keepdims=True)
 
-    ano_anterior = media_anterior(observado, 365, atraso_dias)
-    entradas = _clima_diario(features, (len(codigos), len(dias)), media)
-    entradas["mes"] = np.tile(dias.astype("datetime64[M]").astype(int) % 12, (n_regioes, 1))
-    entradas["dia_semana"] = np.tile((dias.astype(int) + 3) % 7, (n_regioes, 1))
-    entradas["regiao"] = np.tile(np.arange(n_regioes)[:, None], (1, len(dias)))
-    entradas["normal_365d"] = ano_anterior
-    for n in (1, 7, 30):
-        recentes = media_anterior(observado, n, atraso_dias)
-        entradas[f"faltas_{n}d_sobre_normal"] = recentes / np.maximum(ano_anterior, 0.5)
+    if nivel in NIVEIS_SOMADOS:
+        finas, contagem_fina, media_fina = pesos(
+            unidades_finas(enderecos), "municipios", codigos, fracao_minima=0
+        )
+        soma = matriz_de_soma(enderecos, nivel, nomes, finas)
+        treinado, peso = contagem_fina @ por_conjunto, media_fina
+    else:
+        soma, treinado, peso = None, observado, media
+    gfs = ler_gfs(silver_dir, codigos, dias)
+    entradas = _entradas(features, gfs, treinado, peso, dias, atraso_dias)
+    ano_anterior = entradas["normal_365d"]
     base = np.log(np.maximum(ano_anterior, 0.5))
     com_historia = ~np.isnan(ano_anterior[0])
+    rajada = _clima_diario(features, (len(codigos), len(dias)), media)["rajada_max"]
 
     previsto = np.full(observado.shape, np.nan)
     metricas = []
     for a in anos:
         treino, teste = (ano < a) & com_historia, ano == a
         x = np.stack([v[:, treino].ravel() for v in entradas.values()], axis=1)
-        dados = lgb.Dataset(x, observado[:, treino].ravel(), init_score=base[:, treino].ravel())
+        dados = lgb.Dataset(x, treinado[:, treino].ravel(), init_score=base[:, treino].ravel())
         modelo = lgb.train(PARAMETROS, dados, RODADAS)
         x = np.stack([v[:, teste].ravel() for v in entradas.values()], axis=1)
         p = np.exp(modelo.predict(x, raw_score=True) + base[:, teste].ravel())
-        p = p.reshape(n_regioes, -1)
+        p = p.reshape(len(treinado), -1)
+        if soma is not None:
+            p = soma @ p
         previsto[:, teste] = p
 
         o, habitual = observado[:, teste], normal[:, teste]
@@ -289,7 +420,7 @@ def avaliar_regioes(
         ruim = ((o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM))[com_normal]
         k = int(ruim.sum())
         acertos = {}
-        for nome, nota in (("modelo", p), ("rajada", entradas["rajada_max"][:, teste] * habitual)):
+        for nome, nota in (("modelo", p), ("rajada", rajada[:, teste] * habitual)):
             escolhidos = np.argsort((nota / habitual)[com_normal].ravel(), kind="stable")[-k:]
             acertos[nome] = float(ruim.ravel()[escolhidos].mean()) if k else float("nan")
         metricas.append(

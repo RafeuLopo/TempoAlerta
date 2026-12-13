@@ -1,4 +1,8 @@
+from datetime import datetime, timezone
+
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from tempo_alerta import regioes
 
@@ -37,3 +41,52 @@ def test_chance_de_dia_ruim_recupera_a_frequencia_observada():
     np.testing.assert_allclose(
         regioes.chance_de_dia_ruim(coef, np.array([0.8, 2.0])), [0.1, 0.7], atol=1e-4
     )
+
+
+def test_vespera_e_acumulados_usam_so_o_dia_e_os_anteriores():
+    clima = {nome: np.arange(1.0, 41.0)[None] for nome in ("rajada_max", "rajada_horas40", "chuva_soma")}
+    saida = regioes.vespera_e_acumulados(clima)
+    assert saida["rajada_max_vespera"][0, :3].tolist() == [1.0, 1.0, 2.0]
+    assert saida["chuva_7d"][0, 9] == sum(range(4, 11))
+    assert saida["chuva_30d"][0, 39] == sum(range(11, 41))
+
+
+def test_matriz_de_soma_junta_os_distritos_da_zona():
+    enderecos = [
+        ("a", "São Paulo", "Sé", 5),
+        ("a", "São Paulo", "Pinheiros", 5),
+        ("b", "São Paulo", "Bela Vista", 5),
+        ("b", None, None, 1),
+    ]
+    finas = regioes.pesos(regioes.unidades_finas(enderecos), "municipios", ["a", "b"], 0)[0]
+    assert finas == ["São Paulo / Bela Vista", "São Paulo / Pinheiros", "São Paulo / Sé"]
+    soma = regioes.matriz_de_soma(enderecos, "zonas", ["Centro", "Zona Oeste"], finas)
+    assert soma.tolist() == [[1, 0, 1], [0, 1, 0]]
+
+
+def test_ler_gfs_alinha_a_hora_local_e_deixa_nulo_o_que_falta(tmp_path):
+    (tmp_path / "clima_pontos").mkdir()
+    pq.write_table(
+        pa.table({"CodConjunto": ["a"], "PontoId": ["p"]}),
+        tmp_path / "clima_pontos" / "part-0.parquet",
+    )
+    (tmp_path / "clima_gfs").mkdir()
+    # 04:00 UTC é 01:00 em São Paulo, o clima da hora que começa à meia-noite.
+    pq.write_table(
+        pa.table(
+            {
+                "PontoId": ["p"],
+                "DataHora": pa.array([datetime(2024, 1, 2, 4, tzinfo=timezone.utc)], pa.timestamp("s", tz="UTC")),
+                **{coluna: [30.0] for coluna in regioes.VARIAVEIS_GFS.values()},
+            }
+        ),
+        tmp_path / "clima_gfs" / "part-0.parquet",
+    )
+    dias = np.array(["2024-01-01", "2024-01-02"], dtype="datetime64[D]")
+    horas = regioes.ler_gfs(tmp_path, ["a"], dias)
+    assert horas["rajada"][0, 1, 0] == 30.0
+    assert np.isnan(horas["rajada"]).sum() == 47
+
+    resumo = regioes.resumo_gfs(horas, np.array([[1.0]]))
+    assert np.isnan(resumo["gfs_rajada_max"][0, 0])
+    assert resumo["gfs_rajada_max"][0, 1] == 30.0

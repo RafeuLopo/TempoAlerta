@@ -14,7 +14,7 @@ tr.al{font-weight:700;background:#fde8e4}tr.at{background:#fff6e5}button,input{f
 <p class="leg" id="leg"></p>
 <p>Chance de dia ruim: <b>atenção</b> a partir de 25% (contorno tracejado) e <b>alerta</b> a partir de 50% (contorno preto). Em "O que aconteceu", o contorno preto marca os dias ruins.</p><table id="tab"></table><h3>O modelo neste nível</h3><table id="mod"></table>
 <h3>Acerto dos alertas em 2026</h3><p id="total"></p><table id="ac"></table>
-<p><small>Dados de 2026, de janeiro a setembro. Modelo por região e dia, com as faltas registradas até a antevéspera. O tempo usado é o da previsão de curtíssimo prazo (não a da véspera). "O que aconteceu" reparte as faltas de cada conjunto entre as regiões pela proporção de endereços, portanto é uma estimativa nas divisas. Normal: média diária da região no ano anterior. Dia ruim: 1,5 vez o normal da região e ao menos 5 faltas.</small></p></aside>
+<p><small>Dados de 2026, de janeiro a setembro. Modelo por região e dia, com as faltas registradas até a antevéspera. O tempo usado é o das previsões de curtíssimo prazo do ECMWF e do GFS (não as emitidas na véspera). "O que aconteceu" reparte as faltas de cada conjunto entre as regiões pela proporção de endereços, portanto é uma estimativa nas divisas. Normal: média diária da região no ano anterior. Dia ruim: 1,5 vez o normal da região e ao menos 5 faltas.</small></p></aside>
 <script>const D=__DADOS__;
 const mapa=L.map('mapa');L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles © Esri'}).addTo(mapa);
 const $=id=>document.getElementById(id);let dia=0,modo='prev',N=D.niveis[0],F=[],camada=null;
