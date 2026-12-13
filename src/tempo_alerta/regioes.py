@@ -20,7 +20,7 @@ pesa nas regiões pequenas. A regressão é ajustada nas previsões do ano anter
 daquele ano não usou no treino.
 
 Um dia é "ruim" quando a região tem ao menos 1,5 vez a sua média diária do ano anterior e ao
-menos 5 faltas. Os níveis `atuacao_N` dividem os conjuntos em N grupos de vizinhos.
+menos 5 faltas.
 """
 
 from __future__ import annotations
@@ -58,9 +58,10 @@ NIVEIS_SOMADOS = ("zonas", "sub_regioes", "municipios", "distritos")
 FUSO_HORAS = -3
 VARIAVEIS_GFS = {"rajada": "VentoRajadaKmh", "vento": "VentoMedioKmh",
                  "chuva": "PrecipitacaoMm", "cape": "CapeJkg"}
-ATUACOES = (5, 10, 20, 40)
-NIVEIS = ("zonas", "area", "sub_regioes", "municipios", "distritos", "conjuntos",
-          *(f"atuacao_{k}" for k in ATUACOES))
+NIVEIS = ("zonas", "area", "sub_regioes", "municipios", "distritos", "conjuntos")
+# Chance de dia ruim a partir da qual há atenção e alerta.
+CHANCE_ATENCAO = 0.25
+CHANCE_ALERTA = 0.5
 FRACAO_MINIMA = 0.005  # parcela dos endereços para uma região entrar nas métricas
 # Parcela dos endereços de uma região dentro dos conjuntos para ela ter previsão.
 COBERTURA_MINIMA = 0.5
@@ -157,25 +158,6 @@ def regioes_atendidas(
     ]
     nomes = [nomes[i] for i in quais]
     return nomes, contagem[quais], media[quais], np.array([n in avaliadas for n in nomes])
-
-
-def agrupar_conjuntos(lat: np.ndarray, lon: np.ndarray, k: int, sorteios: int = 30) -> np.ndarray:
-    """Grupo de cada conjunto pelo k-médias das coordenadas, o melhor entre `sorteios` inícios."""
-    pontos = np.stack([lat * 111.0, lon * 102.0], axis=1)  # km por grau na latitude de São Paulo
-    gerador = np.random.default_rng(0)
-    melhor, grupos = np.inf, np.zeros(len(pontos), dtype=int)
-    for _ in range(sorteios):
-        centros = pontos[gerador.choice(len(pontos), k, replace=False)]
-        for _ in range(60):
-            rotulo = ((pontos[:, None] - centros) ** 2).sum(axis=-1).argmin(axis=1)
-            centros = np.array(
-                [pontos[rotulo == i].mean(axis=0) if (rotulo == i).any() else c
-                 for i, c in enumerate(centros)]
-            )
-        erro = ((pontos - centros[rotulo]) ** 2).sum()
-        if erro < melhor:
-            melhor, grupos = erro, rotulo
-    return grupos
 
 
 def media_anterior(valores: np.ndarray, dias: int, atraso: int = 1) -> np.ndarray:
@@ -442,7 +424,7 @@ def _clima_diario(features: pa.Table, forma: tuple[int, int], peso: np.ndarray) 
 def carregar_base(ml_dir: Path) -> tuple[pa.Table, list[str], np.ndarray, np.ndarray]:
     """Features por hora, códigos dos conjuntos, dias e faltas por conjunto e dia."""
     colunas = ["CodConjunto", "Hora", "rajada", "vento", "chuva", "chuva_72h", "pressao",
-               "pressao_var_3h", "temperatura", "umidade", "feriado", "latitude", "longitude"]
+               "pressao_var_3h", "temperatura", "umidade", "feriado"]
     features = pq.read_table(ml_dir / "features" / "part-0.parquet", columns=colunas)
     rotulos = pq.read_table(ml_dir / "rotulos" / "part-0.parquet", columns=["ocorrencias"])
     codigos = features["CodConjunto"].unique().to_pylist()
@@ -472,20 +454,12 @@ def avaliar_regioes(
 
     ml_dir = gold_dir / "ml"
     features, codigos, dias, por_conjunto = carregar_base(ml_dir)
-    horas = features.num_rows // len(codigos)
     ano = dias.astype("datetime64[Y]").astype(int) + 1970
     enderecos = ler_enderecos(silver_dir, raw_dir)
-    if nivel.startswith("atuacao_"):
-        lat, lon = (features[c].to_numpy()[::horas] for c in ("latitude", "longitude"))
-        grupos = agrupar_conjuntos(lat, lon, int(nivel.removeprefix("atuacao_")))
-        regiao = {c: f"Região {g + 1:02d}" for c, g in zip(codigos, grupos)}
-        linhas = [(c, regiao.get(c), None, n) for c, _, _, n in enderecos]
-        nomes, contagem, media = pesos(linhas, "municipios", codigos)
-    elif nivel not in NIVEIS_SOMADOS:
-        nomes, contagem, media = pesos(enderecos, nivel, codigos)
     if nivel in NIVEIS_SOMADOS:
         nomes, contagem, media, avaliada = regioes_atendidas(enderecos, nivel, codigos)
     else:
+        nomes, contagem, media = pesos(enderecos, nivel, codigos)
         avaliada = np.ones(len(nomes), bool)
     observado = contagem @ por_conjunto
     n_regioes = len(nomes)

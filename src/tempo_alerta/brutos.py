@@ -3,7 +3,7 @@
 Os endereços e os tamanhos vêm dos catálogos públicos: a API do portal de dados
 abertos da ANEEL, a busca do ArcGIS Online (geodatabases) e a listagem de
 diretórios do IBGE. Um arquivo que já existe com o mesmo tamanho publicado na
-fonte é mantido. O download é gravado em um arquivo `.part` e renomeado ao
+fonte é mantido. Consultas e downloads são repetidos quando a rede falha. O download é gravado em um arquivo `.part` e renomeado ao
 terminar, depois de conferido o tamanho.
 """
 
@@ -30,14 +30,6 @@ DICIONARIOS = {
 
 ARCGIS = "https://www.arcgis.com/sharing/rest"
 GEODATABASE_ATUAL = "Enel_SP_390_2025-12-31_V11"
-GEODATABASES_ANTERIORES = (
-    "Enel_SP_390_2019-12-31_M10",
-    "Enel_SP_390_2020-12-31_M10",
-    "Enel_SP_390_2021-12-31_V10",
-    "Enel_SP_390_2022-12-31_V11",
-    "Enel_SP_390_2023-12-31_V11",
-    "Enel_SP_390_2024-12-31_V11",
-)
 
 _CENSO = "Censo_Demografico_2022"
 IBGE_CNEFE = (
@@ -69,27 +61,40 @@ class Arquivo:
     tamanho: int
 
 
+def _consultar(
+    pedir: Callable,
+    url: str,
+    dormir: Callable[[float], None] = time.sleep,
+    **opcoes,
+) -> requests.Response:
+    """Pede `url` com `pedir` (`sessao.get` ou `sessao.head`), tentando de novo se falhar."""
+    for tentativa in range(1, MAX_TENTATIVAS + 1):
+        try:
+            resposta = pedir(url, timeout=TEMPO_LIMITE_S, **opcoes)
+            resposta.raise_for_status()
+            return resposta
+        except requests.RequestException:
+            if tentativa == MAX_TENTATIVAS:
+                raise
+            dormir(ESPERA_ERRO_S)
+
+
 def _tamanho(sessao: requests.Session, url: str) -> int:
-    resposta = sessao.head(
-        url, headers={"Accept-Encoding": "identity"}, allow_redirects=True, timeout=TEMPO_LIMITE_S
+    resposta = _consultar(
+        sessao.head, url, headers={"Accept-Encoding": "identity"}, allow_redirects=True
     )
-    resposta.raise_for_status()
     return int(resposta.headers["Content-Length"])
 
 
 def _listagem(sessao: requests.Session, url: str) -> list[str]:
     """Nomes dos arquivos `.zip` de uma listagem de diretório."""
-    resposta = sessao.get(url, timeout=TEMPO_LIMITE_S)
-    resposta.raise_for_status()
+    resposta = _consultar(sessao.get, url)
     return re.findall(r'href="([^"/?]+\.zip)"', resposta.text)
 
 
 def interrupcoes(sessao: requests.Session, anos: list[int] | None = None) -> list[Arquivo]:
     """Parquets anuais de interrupções e os dicionários de dados."""
-    resposta = sessao.get(
-        ANEEL_PACOTE, params={"id": ANEEL_CONJUNTO_DADOS}, timeout=TEMPO_LIMITE_S
-    )
-    resposta.raise_for_status()
+    resposta = _consultar(sessao.get, ANEEL_PACOTE, params={"id": ANEEL_CONJUNTO_DADOS})
     arquivos = []
     for recurso in resposta.json()["result"]["resources"]:
         url = recurso["url"]
@@ -116,18 +121,17 @@ def interrupcoes(sessao: requests.Session, anos: list[int] | None = None) -> lis
     return arquivos
 
 
-def geodatabase(sessao: requests.Session, versao: str, pasta: str = "aneel/bdgd") -> Arquivo:
+def geodatabase(sessao: requests.Session, versao: str) -> Arquivo:
     """Geodatabase de uma versão, a publicação mais recente se houver mais de uma.
 
     O título no catálogo é a versão seguida da data de publicação; o arquivo é
     gravado só com o nome da versão.
     """
-    resposta = sessao.get(
+    resposta = _consultar(
+        sessao.get,
         f"{ARCGIS}/search",
         params={"f": "json", "num": 100, "q": f"owner:aneel_aneel AND title:{versao}"},
-        timeout=TEMPO_LIMITE_S,
     )
-    resposta.raise_for_status()
     itens = [
         item
         for item in resposta.json()["results"]
@@ -137,7 +141,7 @@ def geodatabase(sessao: requests.Session, versao: str, pasta: str = "aneel/bdgd"
         raise ValueError(f"Geodatabase não encontrado no ArcGIS Online: {versao}")
     item = max(itens, key=lambda i: i["title"].rsplit("_", 1)[-1])
     url = f"{ARCGIS}/content/items/{item['id']}/data"
-    return Arquivo(url, f"{pasta}/{versao}.gdb.zip", _tamanho(sessao, url))
+    return Arquivo(url, f"aneel/bdgd/{versao}.gdb.zip", _tamanho(sessao, url))
 
 
 def censo(sessao: requests.Session, raw_dir: Path) -> list[Arquivo]:
@@ -240,15 +244,13 @@ def baixar(
     raw_dir: Path,
     fontes: Iterable[str] = FONTES,
     anos: list[int] | None = None,
-    historico: bool = False,
     simular: bool = False,
     sessao: requests.Session | None = None,
     informar: Callable[[str], None] = print,
 ) -> dict[str, float]:
     """Baixa o que falta ou mudou de tamanho; com `simular`, só lista.
 
-    `anos` restringe os arquivos de interrupções e `historico` inclui os
-    geodatabases de anos anteriores, usados por `silver-rede`.
+    `anos` restringe os arquivos de interrupções.
     """
     sessao = sessao or requests.Session()
     total = {"baixados": 0, "mantidos": 0, "pendentes": 0}
@@ -271,10 +273,6 @@ def baixar(
     if "aneel" in fontes:
         processar(interrupcoes(sessao, anos))
         processar([geodatabase(sessao, GEODATABASE_ATUAL)])
-        if historico:
-            processar(
-                [geodatabase(sessao, v, "aneel/bdgd/historico") for v in GEODATABASES_ANTERIORES]
-            )
     if "ibge" in fontes:
         processar(censo(sessao, raw_dir))
         try:

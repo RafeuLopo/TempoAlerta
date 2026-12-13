@@ -12,14 +12,12 @@ import pyarrow.parquet as pq
 from tempo_alerta import (
     analytics,
     antecedencia,
-    avaliacao,
     bronze,
     brutos,
     calendario,
     cenario,
     censo,
     clima,
-    mapa_regioes,
     ml_dados,
     previsao,
     regioes,
@@ -28,7 +26,6 @@ from tempo_alerta import (
     silver_clima,
     silver_geo,
     silver_obs,
-    silver_rede,
 )
 
 
@@ -45,9 +42,6 @@ def main(argv: list[str] | None = None) -> int:
     br = etapas.add_parser("brutos-baixar", help="baixa os arquivos da ANEEL e do IBGE para raw")
     br.add_argument("--fonte", choices=brutos.FONTES, help="restringe a uma das fontes")
     br.add_argument("--anos", type=int, nargs="*", help="anos dos arquivos de interrupções")
-    br.add_argument(
-        "--historico", action="store_true", help="inclui os geodatabases de anos anteriores"
-    )
     br.add_argument("--simular", action="store_true", help="só lista o que falta baixar")
 
     b = etapas.add_parser("bronze", help="raw -> bronze (interrupções da ANEEL)")
@@ -86,9 +80,6 @@ def main(argv: list[str] | None = None) -> int:
 
     etapas.add_parser("gold-ml", help="catálogo e clima -> features e rótulos por conjunto e hora")
 
-    av = etapas.add_parser("avaliar", help="treina e avalia em janelas deslizantes anuais")
-    av.add_argument("--alvo", default="ocorrencias_vv", help="coluna de gold/ml/rotulos")
-
     ar = etapas.add_parser("avaliar-regioes", help="prevê e avalia faltas por dia e região")
     ar.add_argument("--nivel", choices=regioes.NIVEIS, default="zonas", help="divisão do território")
     ar.add_argument(
@@ -107,10 +98,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = etapas.add_parser("api", help="serve a API e o site")
     ap.add_argument("--host", default="127.0.0.1", help="endereço de escuta")
     ap.add_argument("--porta", type=int, default=8000, help="porta de escuta")
-    etapas.add_parser("mapa-regioes", help="página com o mapa das previsões por região")
-
-    rd = etapas.add_parser("silver-rede", help="geodatabases -> características da rede por conjunto")
-    rd.add_argument("--anos", type=int, nargs="*", help="restringe às versões dos anos informados")
 
     args = parser.parse_args(argv)
     base = data_dir()
@@ -119,7 +106,6 @@ def main(argv: list[str] | None = None) -> int:
             base / "raw",
             [args.fonte] if args.fonte else brutos.FONTES,
             args.anos,
-            args.historico,
             args.simular,
         )
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
@@ -174,16 +160,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.etapa == "silver-observacoes":
         resumo = silver_obs.build_observacoes(base / "raw", base / "silver")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
-    elif args.etapa == "silver-rede":
-        silver_rede.build_rede(base / "raw", base / "silver", args.anos)
     elif args.etapa == "gold-analytics":
         resumo = analytics.build_analytics(base / "silver", base / "gold")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
     elif args.etapa == "gold-ml":
-        resumo = ml_dados.build_ml(base / "silver", base / "gold")
+        resumo = ml_dados.build_ml(base / "gold")
         print(" ".join(f"{k}={v}" for k, v in resumo.items()))
-    elif args.etapa == "avaliar":
-        avaliacao.avaliar(base / "gold" / "ml", args.alvo)
     elif args.etapa == "avaliar-regioes":
         for linha in regioes.avaliar_regioes(
             base / "gold", base / "silver", base / "raw", args.nivel, args.atraso
@@ -224,8 +206,4 @@ def main(argv: list[str] | None = None) -> int:
 
         site = Path(__file__).resolve().parents[2] / "web" / "dist"
         uvicorn.run(api.criar_app(base, site), host=args.host, port=args.porta)
-    elif args.etapa == "mapa-regioes":
-        saida = base / "prototipos" / "regioes.html"
-        resumo = mapa_regioes.gerar_mapa(base, saida)
-        print(" ".join(f"{k}={v}" for k, v in resumo.items()), f"saida={saida}")
     return 0

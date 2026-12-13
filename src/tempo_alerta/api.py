@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from tempo_alerta import cenario, mapa_regioes, regioes, serving
+from tempo_alerta import cenario, regioes, serving
 
 DIVISOES = {
     "zonas": "Zonas e sub-regiões",
@@ -120,8 +120,8 @@ def criar_app(base: Path, site: Path | None = None) -> FastAPI:
             ],
             "datas": d.datas,
             "limites": {
-                "atencao": mapa_regioes.CHANCE_ATENCAO,
-                "alerta": mapa_regioes.CHANCE_ALERTA,
+                "atencao": regioes.CHANCE_ATENCAO,
+                "alerta": regioes.CHANCE_ALERTA,
                 "fator_ruim": regioes.FATOR_RUIM,
                 "minimo_ruim": regioes.MINIMO_RUIM,
             },
@@ -247,7 +247,7 @@ def criar_app(base: Path, site: Path | None = None) -> FastAPI:
                 v["observado"] >= regioes.MINIMO_RUIM
             )
             ruim &= com_chance
-            alerta = np.nan_to_num(v["chance"]) >= mapa_regioes.CHANCE_ALERTA
+            alerta = np.nan_to_num(v["chance"]) >= regioes.CHANCE_ALERTA
             anos = sorted({d.datas[i][:4] for i in np.flatnonzero(com_chance.any(axis=0))})
             saida.append(
                 {

@@ -81,6 +81,15 @@ def test_interrupcoes_recusa_ano_inexistente():
         brutos.interrupcoes(sessao, anos=[2030])
 
 
+def test_consulta_tenta_de_novo_quando_a_conexao_falha():
+    resposta = Resposta(b"ok")
+    sessao = Sessao({"u": [requests.ConnectionError(), resposta]})
+    esperas = []
+
+    assert brutos._consultar(sessao.get, "u", dormir=esperas.append) is resposta
+    assert esperas == [brutos.ESPERA_ERRO_S]
+
+
 def test_geodatabase_usa_a_publicacao_mais_recente():
     versao = "Enel_SP_390_2025-12-31_V11"
     itens = [

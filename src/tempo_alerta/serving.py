@@ -27,7 +27,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import shapely
 
-from tempo_alerta import mapa_regioes, regioes
+from tempo_alerta import geometrias as geo
+from tempo_alerta import regioes
 
 # Os conjuntos de anos anteriores usam códigos que não existem no geodatabase atual.
 ANO_INICIAL_HISTORICO = 2020
@@ -35,10 +36,10 @@ DIVISOES_COM_HISTORICO = ("area", *regioes.NIVEIS_SOMADOS)
 
 
 def avisos(chance: np.ndarray) -> np.ndarray:
-    """Aviso de cada chance, com os limites do mapa; `None` onde não há chance."""
+    """Aviso de cada chance; `None` onde não há chance."""
     saida = np.full(chance.shape, "sem_aviso", dtype=object)
-    saida[chance >= mapa_regioes.CHANCE_ATENCAO] = "atencao"
-    saida[chance >= mapa_regioes.CHANCE_ALERTA] = "alerta"
+    saida[chance >= regioes.CHANCE_ATENCAO] = "atencao"
+    saida[chance >= regioes.CHANCE_ALERTA] = "alerta"
     saida[np.isnan(chance)] = None
     return saida
 
@@ -46,7 +47,7 @@ def avisos(chance: np.ndarray) -> np.ndarray:
 def gerar(dados: Path, geometrias: Callable | None = None) -> dict[str, int]:
     """Grava as tabelas em `gold/serving` e devolve o número de linhas de cada uma."""
     if geometrias is None:
-        geometrias = mapa_regioes.carregar_geometrias(dados)[0]
+        geometrias = geo.carregar_geometrias(dados)
     previsoes, poligonos, metricas = [], [], []
     for nivel in regioes.NIVEIS:
         pasta = dados / "gold" / "ml" / "avaliacao" / "regioes" / nivel

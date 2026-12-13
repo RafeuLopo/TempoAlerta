@@ -35,7 +35,7 @@ Reconstrução do zero, só com dados públicos e execução local.
 | Área | três distritos | área da Enel SP: 24 municípios, 143 conjuntos |
 | Clima no treino | medições de três estações | previsões ECMWF e GFS em toda a área |
 | População e endereços | não usados | Censo 2022 e CNEFE |
-| Rede elétrica | não usada | geodatabases de 2019 a 2025, resumidos por conjunto; fora do modelo por região |
+| Rede elétrica | não usada | não usada |
 | Medições de vento | entrada do modelo | INMET e METAR, só para comparar as rajadas previstas |
 | Armazenamento | Azure Blob Storage | arquivos Parquet locais e catálogo DuckDB |
 

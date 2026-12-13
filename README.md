@@ -36,7 +36,7 @@ python -m tempo_alerta brutos-baixar --simular    # lista o que falta, sem baixa
 python -m tempo_alerta brutos-baixar
 ```
 
-Um arquivo que já existe com o mesmo tamanho publicado na fonte é mantido, então repetir o comando baixa só o que falta ou mudou. `--fonte aneel` ou `--fonte ibge` restringe a origem, `--anos 2026` restringe os arquivos de interrupções e `--historico` inclui os geodatabases de 2019 a 2024, cerca de 11 GB, usados por `silver-rede`.
+Um arquivo que já existe com o mesmo tamanho publicado na fonte é mantido, então repetir o comando baixa só o que falta ou mudou. `--fonte aneel` ou `--fonte ibge` restringe a origem e `--anos 2026` restringe os arquivos de interrupções.
 
 Para conferir ou baixar à mão, os caminhos são relativos a `data/raw/`:
 
@@ -93,7 +93,6 @@ python -m tempo_alerta silver --agente ELETROPAULO
 python -m tempo_alerta silver-geo
 python -m tempo_alerta silver-censo
 python -m tempo_alerta silver-calendario
-python -m tempo_alerta silver-rede
 
 python -m tempo_alerta clima-pontos
 python -m tempo_alerta clima-baixar
@@ -106,11 +105,7 @@ python -m tempo_alerta silver-observacoes
 
 python -m tempo_alerta gold-analytics
 python -m tempo_alerta gold-ml
-python -m tempo_alerta avaliar --alvo ocorrencias_vv
-python -m tempo_alerta clima-baixar --modelo gfs_seamless
-python -m tempo_alerta silver-clima --modelo gfs_seamless
 python -m tempo_alerta avaliar-regioes --nivel zonas
-python -m tempo_alerta mapa-regioes
 python -m tempo_alerta gold-serving
 python -m tempo_alerta cenario-modelo
 python -m tempo_alerta avaliar-antecedencia
@@ -145,11 +140,9 @@ O site abre em `http://127.0.0.1:8000` e a documentação da API em `/docs`. Ele
 
 `gold-analytics` requer o DuckDB (grupo `consulta`, incluído em `dev`). Ele gera `gold/analytics` (fato `fato_interrupcao`, dimensões `dim_conjunto`, `dim_causa` e `dim_tempo`, e os agregados `agg_conjunto_dia_causa` e `agg_mes_causa`) e o catálogo `data/gold/catalogo.duckdb`, com visões nos esquemas `silver` e `analytics`. Os horários das interrupções são locais e o clima é gravado em UTC; a visão `silver.clima_conjunto` entrega o clima de cada conjunto em hora local.
 
-`gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora. `avaliar` testa cada ano de 2023 a 2026 com um modelo treinado nos anos anteriores, compara com a média histórica e com um modelo sem clima, e grava métricas, somas diárias e calibração em `gold/ml/avaliacao`. Requer o grupo `ml`.
+`gold-ml` grava as tabelas `features` e `rotulos` por conjunto e hora, a base do modelo por região.
 
 `avaliar-regioes` prevê o número de faltas por dia em cada região (`zonas` da capital e sub-regiões, `sub_regioes`, `municipios`, `distritos`, `conjuntos` ou a `area` toda) e mede os alertas de dia ruim, definido como 1,5 vez a média diária da região no ano anterior. As entradas são o clima do dia previsto (ECMWF e GFS) e da véspera, a chuva acumulada em 7 e 30 dias, o calendário e as faltas recentes. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, o modelo é treinado por distrito (ou município, fora dos distritos) e as previsões são somadas. Precisa de `silver/clima_gfs`. Em `zonas`, `sub_regioes`, `municipios` e `distritos`, tem previsão a região com a maioria dos endereços dentro da área atendida; as métricas consideram só as que têm ao menos 0,5% dos endereços da área. `--atraso` é o número de dias entre a última falta usada como entrada e o dia previsto. A partir do segundo ano avaliado, cada região e dia recebe também a chance de dia ruim, calibrada nas previsões do ano anterior a partir da razão entre o previsto e a média e da probabilidade de o número de faltas chegar ao de um dia ruim. Requer os grupos `ml` e `consulta`.
-
-`mapa-regioes` grava `data/prototipos/regioes.html`, um mapa com o previsto e o observado por dia em cada divisão. Ele usa as saídas de `avaliar-regioes`, que precisa ter sido executado para todos os níveis.
 
 `gold-serving` junta as previsões, os avisos, os polígonos das regiões, as métricas, o clima de cada dia e de cada região e o histórico de interrupções em `data/gold/serving`, para o site e a API. Precisa de `gold-analytics` e de `avaliar-regioes` executado para todos os níveis.
 
@@ -166,8 +159,6 @@ python -m tempo_alerta prever --intervalo 24
 ```
 
 `silver-observacoes` grava em `silver/obs_inmet` e `silver/obs_metar` as rajadas medidas nas estações do INMET e nos boletins dos aeroportos, a partir dos arquivos de `data/raw/inmet` e `data/raw/metar`, baixados pelo [notebook 02](notebooks/02_rajadas_modelos_observacoes.ipynb). Essas observações e o ICON servem à comparação das rajadas e não entram no modelo.
-
-`silver-rede` resume a rede elétrica de cada conjunto a partir dos geodatabases em `data/raw/aneel/bdgd/` e `bdgd/historico/`, uma versão por ano.
 
 `clima-baixar` consulta o Open-Meteo respeitando os limites do plano gratuito (600 chamadas por minuto, 5.000 por hora e 10.000 por dia); ao esgotar o orçamento diário ele para, e a execução seguinte retoma do ponto onde parou. `--simular` lista o que falta e o custo estimado, e `--limite N` restringe o número de requisições. `--modelo` aceita `ecmwf_ifs` (padrão), `gfs_seamless` e `icon_seamless`; os três dividem o mesmo orçamento diário. `clima-pontos --municipio 3550308` restringe aos conjuntos cujo município predominante é São Paulo.
 
