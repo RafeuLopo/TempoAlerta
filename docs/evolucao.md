@@ -35,7 +35,8 @@ Reconstrução do zero, só com dados públicos e execução local.
 | Área | três distritos | área da Enel SP: 24 municípios, 143 conjuntos |
 | Clima no treino | medições de três estações | previsões ECMWF e GFS em toda a área |
 | População e endereços | não usados | Censo 2022 e CNEFE |
-| Rede elétrica | não usada | geodatabase da distribuidora |
+| Rede elétrica | não usada | geodatabases de 2019 a 2025, resumidos por conjunto; fora do modelo por região |
+| Medições de vento | entrada do modelo | INMET e METAR, só para comparar as rajadas previstas |
 | Armazenamento | Azure Blob Storage | arquivos Parquet locais e catálogo DuckDB |
 
 ### Modelagem
@@ -46,7 +47,8 @@ A primeira abordagem previa faltas por hora e por conjunto, com avaliação em j
 - cada ano é previsto por um modelo treinado só com os anteriores;
 - o modelo é um LightGBM treinado por distrito, somado nas divisões maiores;
 - as entradas reúnem o clima do ECMWF e do GFS, o tempo da véspera, a chuva acumulada em 7 e 30 dias e as faltas recentes;
-- o mapa mostra a chance de dia ruim, com níveis de atenção e alerta.
+- o mapa mostra a chance de dia ruim, com níveis de atenção e alerta;
+- tem previsão toda região com a maioria dos endereços dentro da área atendida (134 distritos e 24 municípios); as métricas consideram as que têm ao menos 0,5% dos endereços da área (86 distritos e 18 municípios).
 
 ### Resultados
 
