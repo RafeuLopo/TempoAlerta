@@ -1,13 +1,8 @@
 import { useApi } from "../api.js";
 import { Cabecalho } from "../componentes/Comuns.jsx";
 import { porcento } from "../formato.js";
+import arquitetura from "../../../docs/imagens/arquitetura.svg";
 
-const PASSOS = [
-  ["Coleta", "Interrupções registradas na ANEEL, previsões do tempo do ECMWF e do GFS, endereços e setores do IBGE e os polígonos da distribuidora."],
-  ["Organização", "Os arquivos passam por camadas: como baixados, padronizados, recortados para a área e prontos para o uso."],
-  ["Modelo", "Um LightGBM prevê as faltas de cada distrito no dia, e as divisões maiores são a soma dos distritos."],
-  ["Aviso", "A previsão, comparada ao habitual da região e ao mínimo de 5 faltas, vira uma chance de dia ruim: atenção a partir de 25% e alerta a partir de 50%."],
-];
 const FONTES = [
   ["ANEEL, interrupções de energia elétrica", "registros de interrupção", "ODbL"],
   ["ANEEL, geodatabase da Enel SP", "polígonos dos conjuntos", "dados abertos"],
@@ -20,14 +15,13 @@ export default function ComoFunciona() {
   return (
     <>
       <Cabecalho titulo="Como funciona" resumo="Do dado público ao aviso no mapa." />
-      <ol className="passos">
-        {PASSOS.map(([titulo, texto]) => (
-          <li key={titulo} className="quadro">
-            <h2>{titulo}</h2>
-            <p>{texto}</p>
-          </li>
-        ))}
-      </ol>
+      <figure className="arquitetura">
+        <a href={arquitetura} target="_blank" rel="noreferrer">
+          <img src={arquitetura}
+            alt="Arquitetura: fontes públicas, dados em camadas, modelo e aviso, serviço e site" />
+        </a>
+        <figcaption>Clique para ampliar.</figcaption>
+      </figure>
       <section className="quadro texto">
         <h2>O que é um dia ruim</h2>
         <p>

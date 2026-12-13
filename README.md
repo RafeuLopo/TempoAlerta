@@ -43,15 +43,7 @@ O site também tem os próximos dias, o boletim, os acertos e limites e as pági
 
 ## Como funciona
 
-```mermaid
-flowchart LR
-    A["ANEEL<br>interrupções e conjuntos"] --> P["Camadas<br>raw, bronze, silver, gold"]
-    B["IBGE<br>endereços e setores"] --> P
-    C["Open-Meteo<br>ECMWF e GFS"] --> P
-    P --> M["LightGBM<br>faltas por distrito e dia"]
-    M --> V["Chance de dia ruim<br>atenção e alerta"]
-    V --> S["API e site"]
-```
+![Arquitetura: fontes públicas, dados em camadas, modelo e aviso, serviço e site](docs/imagens/arquitetura.svg)
 
 - **Alvo:** faltas por dia e região. Um dia é ruim com 1,5 vez a média diária da região no ano anterior e ao menos 5 faltas.
 - **Entradas:** clima previsto para o dia e para a véspera, chuva acumulada em 7 e 30 dias, calendário e faltas recentes.
@@ -182,7 +174,8 @@ O site abre em `http://127.0.0.1:8000` e a documentação da API em `/docs`. Dur
 | `/api/destaques` | dias com mais faltas em relação ao habitual |
 | `/api/metricas` | métricas do modelo por divisão e ano |
 | `/api/alertas` | alertas emitidos, confirmados e dias ruins por divisão |
-| `/api/historico/{divisao}` | interrupções por mês e causa, desde 2020 |
+| `/api/historico/{divisao}` | causas e evolução das interrupções de uma região no período, desde 2020 |
+| `/api/panorama/{divisao}` | comparação das regiões no período |
 | `/api/cenario/{data}` | previsão com a rajada e a chuva do dia alteradas |
 
 ### Apresentação e imagens
