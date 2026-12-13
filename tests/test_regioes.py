@@ -47,12 +47,25 @@ def test_media_anterior_nao_usa_o_proprio_dia_nem_os_do_atraso():
 
 
 def test_chance_de_dia_ruim_recupera_a_frequencia_observada():
-    razao = np.array([0.8] * 10 + [2.0] * 10)
+    previsto = np.array([80.0] * 10 + [200.0] * 10)
+    normal = np.full(20, 100.0)
     ruim = np.array([True] * 1 + [False] * 9 + [True] * 7 + [False] * 3)
-    coef = regioes.ajustar_chance(razao, ruim)
-    np.testing.assert_allclose(
-        regioes.chance_de_dia_ruim(coef, np.array([0.8, 2.0])), [0.1, 0.7], atol=1e-4
-    )
+    coef = regioes.ajustar_chance(previsto, normal, ruim)
+    chance = regioes.chance_de_dia_ruim(coef, np.array([80.0, 200.0]), np.array([100.0, 100.0]))
+    np.testing.assert_allclose(chance, [0.1, 0.7], atol=1e-3)
+
+
+def test_cauda_de_poisson():
+    saida = regioes.cauda_de_poisson(np.array([2.0, 2.0, 900.0]), np.array([0, 2, 900]))
+    np.testing.assert_allclose(saida[:2], [1.0, 1 - 3 * np.exp(-2)])
+    assert 0.45 < saida[2] < 0.55
+
+
+def test_chance_considera_o_minimo_de_faltas():
+    coef = np.array([0.0, 1.0, 0.0])
+    # Mesma razão sobre o normal, em uma região pequena e em uma grande.
+    pequena, grande = regioes.chance_de_dia_ruim(coef, np.array([2.0, 200.0]), np.array([1.0, 100.0]))
+    assert pequena < 0.1 < 0.9 < grande
 
 
 def test_vespera_e_acumulados_usam_so_o_dia_e_os_anteriores():

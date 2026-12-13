@@ -15,6 +15,7 @@ from tempo_alerta import (
     avaliacao,
     bronze,
     calendario,
+    cenario,
     censo,
     clima,
     mapa_regioes,
@@ -86,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
 
     etapas.add_parser("avaliar-antecedencia", help="mede o modelo por região de 1 a 3 dias à frente")
     etapas.add_parser("gold-serving", help="previsões por região prontas para o site e a API")
+    etapas.add_parser("cenario-modelo", help="salva o modelo usado pelo cenário hipotético")
+    ap = etapas.add_parser("api", help="serve a API e o site")
+    ap.add_argument("--host", default="127.0.0.1", help="endereço de escuta")
+    ap.add_argument("--porta", type=int, default=8000, help="porta de escuta")
     etapas.add_parser("mapa-regioes", help="página com o mapa das previsões por região")
 
     rd = etapas.add_parser("silver-rede", help="geodatabases -> características da rede por conjunto")
@@ -163,7 +168,22 @@ def main(argv: list[str] | None = None) -> int:
         for linha in antecedencia.avaliar(base / "gold", base / "silver", base / "raw"):
             print(" ".join(f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}" for k, v in linha.items()))
     elif args.etapa == "gold-serving":
-        print(" ".join(f"{k}={v}" for k, v in serving.gerar(base).items()))
+        resumo = serving.gerar(base)
+        resumo["clima"] = serving.gerar_clima(base)
+        resumo["historico"] = serving.gerar_historico(base)
+        print(" ".join(f"{k}={v}" for k, v in resumo.items()))
+    elif args.etapa == "cenario-modelo":
+        for nivel, maior in cenario.salvar_modelo(
+            base / "gold", base / "silver", base / "raw"
+        ).items():
+            print(f"{nivel}: maior_diferenca_para_as_previsoes={maior:.6f}")
+    elif args.etapa == "api":
+        import uvicorn
+
+        from tempo_alerta import api
+
+        site = Path(__file__).resolve().parents[2] / "web" / "dist"
+        uvicorn.run(api.criar_app(base, site), host=args.host, port=args.porta)
     elif args.etapa == "mapa-regioes":
         saida = base / "prototipos" / "regioes.html"
         resumo = mapa_regioes.gerar_mapa(base, saida)

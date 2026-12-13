@@ -13,8 +13,11 @@ as previsões são somadas na região; nas demais, é treinado nas próprias reg
 As faltas usadas como entrada terminam `atraso_dias` antes do dia previsto: com 2, a previsão
 de um dia só depende do que já estava fechado na antevéspera.
 
-A chance de dia ruim de um ano vem de uma regressão logística sobre a razão entre o previsto e o
-normal, ajustada nas previsões do ano anterior, que o modelo daquele ano não usou no treino.
+A chance de dia ruim de um ano vem de uma regressão logística com duas entradas: a razão entre o
+previsto e o normal e a probabilidade de uma contagem de Poisson com média igual ao previsto
+chegar ao número de faltas de um dia ruim. A segunda entrada considera o mínimo de faltas, que
+pesa nas regiões pequenas. A regressão é ajustada nas previsões do ano anterior, que o modelo
+daquele ano não usou no treino.
 
 Um dia é "ruim" quando a região tem ao menos 1,5 vez a sua média diária do ano anterior e ao
 menos 5 faltas. Os níveis `atuacao_N` dividem os conjuntos em N grupos de vizinhos.
@@ -187,20 +190,82 @@ def media_anterior(valores: np.ndarray, dias: int, atraso: int = 1) -> np.ndarra
     return saida
 
 
-def ajustar_chance(razao: np.ndarray, ruim: np.ndarray, passos: int = 30) -> np.ndarray:
-    """Coeficientes (a, b) da logística P(ruim) = 1 / (1 + exp(-(a + b·ln razão))), por Newton."""
-    x = np.stack([np.ones(razao.size), np.log(razao.ravel())], axis=1)
+def cauda_de_poisson(media: np.ndarray, minimo: np.ndarray) -> np.ndarray:
+    """Probabilidade de uma contagem de Poisson com essa `media` ser de ao menos `minimo`."""
+    media, minimo = np.broadcast_arrays(np.asarray(media, float), np.asarray(minimo, float))
+    abaixo = np.zeros(media.shape)
+    log_termo = -media  # logaritmo da probabilidade de zero
+    maior = int(np.nanmax(minimo)) if minimo.size else 0
+    for k in range(maior):
+        abaixo += np.where(k < minimo, np.exp(log_termo), 0.0)
+        log_termo = log_termo + np.log(media) - np.log(k + 1)
+    return np.clip(1 - abaixo, 0.0, 1.0)
+
+
+def _entradas_da_chance(previsto: np.ndarray, normal: np.ndarray) -> np.ndarray:
+    """Matriz (..., 3) com o termo constante, o logit da cauda e o logaritmo da razão."""
+    previsto = np.maximum(previsto, 0.05)
+    limiar = np.maximum(np.ceil(FATOR_RUIM * normal - 1e-9), MINIMO_RUIM)
+    cauda = np.clip(cauda_de_poisson(previsto, limiar), 1e-6, 1 - 1e-6)
+    logit = np.log(cauda / (1 - cauda))
+    entradas = np.stack([np.ones_like(logit), logit, np.log(previsto / normal)], axis=-1)
+    entradas[np.isnan(previsto) | np.isnan(normal)] = np.nan
+    return entradas
+
+
+def ajustar_chance(
+    previsto: np.ndarray, normal: np.ndarray, ruim: np.ndarray, passos: int = 50
+) -> np.ndarray:
+    """Coeficientes da logística da chance de dia ruim, pelo método de Newton."""
+    x = _entradas_da_chance(previsto, normal).reshape(-1, 3)
     y = ruim.ravel().astype(float)
-    coef = np.zeros(2)
+
+    def perda(coef):
+        z = x @ coef
+        return float(np.sum(np.logaddexp(0, z) - y * z) + 5e-7 * coef @ coef)
+
+    coef = np.zeros(3)
     for _ in range(passos):
         p = 1 / (1 + np.exp(-x @ coef))
-        hessiana = (x * (p * (1 - p))[:, None]).T @ x + 1e-6 * np.eye(2)
-        coef += np.linalg.solve(hessiana, x.T @ (y - p))
+        hessiana = (x * (p * (1 - p))[:, None]).T @ x + 1e-6 * np.eye(3)
+        passo = np.linalg.solve(hessiana, x.T @ (y - p) - 1e-6 * coef)
+        # Reduz o passo enquanto ele não melhorar o ajuste.
+        while np.abs(passo).max() > 1e-10 and perda(coef + passo) > perda(coef):
+            passo /= 2
+        coef = coef + passo
     return coef
 
 
-def chance_de_dia_ruim(coef: np.ndarray, razao: np.ndarray) -> np.ndarray:
-    return 1 / (1 + np.exp(-(coef[0] + coef[1] * np.log(razao))))
+def chance_de_dia_ruim(coef: np.ndarray, previsto: np.ndarray, normal: np.ndarray) -> np.ndarray:
+    return 1 / (1 + np.exp(-(_entradas_da_chance(previsto, normal) @ coef)))
+
+
+def chances_por_ano(
+    observado: np.ndarray,
+    normal: np.ndarray,
+    previsto: np.ndarray,
+    ano: np.ndarray,
+    anos: tuple[int, ...],
+) -> tuple[np.ndarray, dict[int, np.ndarray]]:
+    """Chance região × dia e os coeficientes de cada ano que tem o anterior em `anos`.
+
+    O ajuste e o cálculo usam toda região com média do ano anterior nos dois anos, inclusive as
+    pequenas, que ficam fora das métricas. Onde não há chance, o valor é nulo.
+    """
+    chance = np.full(observado.shape, np.nan)
+    coeficientes = {}
+    for a in anos:
+        if a - 1 not in anos:
+            continue
+        ref, teste = ano == a - 1, ano == a
+        tem = (normal[:, ref][:, 0] > 0) & (normal[:, teste][:, 0] > 0)
+        o, habitual = observado[np.ix_(tem, ref)], normal[np.ix_(tem, ref)]
+        ruim = (o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM)
+        coeficientes[a] = ajustar_chance(previsto[np.ix_(tem, ref)], habitual, ruim)
+        chance[np.ix_(tem, teste)] = chance_de_dia_ruim(
+            coeficientes[a], previsto[np.ix_(tem, teste)], normal[np.ix_(tem, teste)]
+        )
+    return chance, coeficientes
 
 
 def unidades_finas(enderecos: list[tuple]) -> list[tuple]:
@@ -374,6 +439,20 @@ def _clima_diario(features: pa.Table, forma: tuple[int, int], peso: np.ndarray) 
     return saida
 
 
+def carregar_base(ml_dir: Path) -> tuple[pa.Table, list[str], np.ndarray, np.ndarray]:
+    """Features por hora, códigos dos conjuntos, dias e faltas por conjunto e dia."""
+    colunas = ["CodConjunto", "Hora", "rajada", "vento", "chuva", "chuva_72h", "pressao",
+               "pressao_var_3h", "temperatura", "umidade", "feriado", "latitude", "longitude"]
+    features = pq.read_table(ml_dir / "features" / "part-0.parquet", columns=colunas)
+    rotulos = pq.read_table(ml_dir / "rotulos" / "part-0.parquet", columns=["ocorrencias"])
+    codigos = features["CodConjunto"].unique().to_pylist()
+    horas = features.num_rows // len(codigos)
+    dias = features["Hora"].slice(0, horas // 24 * 24).to_numpy()[::24].astype("datetime64[D]")
+    por_conjunto = rotulos["ocorrencias"].to_numpy().reshape(len(codigos), -1)
+    por_conjunto = por_conjunto[:, : len(dias) * 24].reshape(len(codigos), len(dias), 24).sum(axis=2)
+    return features, codigos, dias, por_conjunto
+
+
 def avaliar_regioes(
     gold_dir: Path,
     silver_dir: Path,
@@ -392,17 +471,9 @@ def avaliar_regioes(
     import lightgbm as lgb
 
     ml_dir = gold_dir / "ml"
-    colunas = ["CodConjunto", "Hora", "rajada", "vento", "chuva", "chuva_72h", "pressao",
-               "pressao_var_3h", "temperatura", "umidade", "feriado", "latitude", "longitude"]
-    features = pq.read_table(ml_dir / "features" / "part-0.parquet", columns=colunas)
-    rotulos = pq.read_table(ml_dir / "rotulos" / "part-0.parquet", columns=["ocorrencias"])
-    codigos = features["CodConjunto"].unique().to_pylist()
+    features, codigos, dias, por_conjunto = carregar_base(ml_dir)
     horas = features.num_rows // len(codigos)
-    dias = features["Hora"].slice(0, horas // 24 * 24).to_numpy()[::24].astype("datetime64[D]")
     ano = dias.astype("datetime64[Y]").astype(int) + 1970
-    por_conjunto = rotulos["ocorrencias"].to_numpy().reshape(len(codigos), -1)
-    por_conjunto = por_conjunto[:, : len(dias) * 24].reshape(len(codigos), len(dias), 24).sum(axis=2)
-
     enderecos = ler_enderecos(silver_dir, raw_dir)
     if nivel.startswith("atuacao_"):
         lat, lon = (features[c].to_numpy()[::horas] for c in ("latitude", "longitude"))
@@ -477,21 +548,7 @@ def avaliar_regioes(
             }
         )
 
-    chance = np.full(observado.shape, np.nan)
-    for linha in metricas:
-        a = linha["ano_teste"]
-        if a - 1 not in anos:
-            continue
-        ref, teste = ano == a - 1, ano == a
-        tem = (normal[:, ref][:, 0] > 0) & (normal[:, teste][:, 0] > 0)
-        ajuste = tem & avaliada
-        o, habitual = observado[np.ix_(ajuste, ref)], normal[np.ix_(ajuste, ref)]
-        coef = ajustar_chance(
-            previsto[np.ix_(ajuste, ref)] / habitual, (o >= FATOR_RUIM * habitual) & (o >= MINIMO_RUIM)
-        )
-        chance[np.ix_(tem, teste)] = chance_de_dia_ruim(
-            coef, previsto[np.ix_(tem, teste)] / normal[np.ix_(tem, teste)]
-        )
+    chance, _ = chances_por_ano(observado, normal, previsto, ano, anos)
 
     saida = ml_dir / "avaliacao" / "regioes" / nivel
     saida.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,288 @@
+"""API FastAPI sobre `gold/serving`, que também entrega o site compilado.
+
+As tabelas são lidas uma vez, na criação da aplicação. O modelo de `gold/serving/cenario` é
+carregado no primeiro pedido a `/api/cenario`; sem ele, o restante da API funciona.
+"""
+
+from __future__ import annotations
+
+import json
+from functools import cached_property
+from pathlib import Path
+
+import numpy as np
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from tempo_alerta import cenario, mapa_regioes, regioes, serving
+
+DIVISOES = {
+    "zonas": "Zonas e sub-regiões",
+    "municipios": "Municípios",
+    "distritos": "Distritos",
+    "sub_regioes": "Sub-regiões",
+    "area": "Área inteira",
+}
+
+
+def _numero(valor: float, casas: int = 1) -> float | None:
+    return None if not np.isfinite(valor) else round(float(valor), casas)
+
+
+def _matriz(tabela, coluna: str, regioes_na_tabela: int) -> np.ndarray:
+    return tabela[coluna].to_numpy(zero_copy_only=False).reshape(regioes_na_tabela, -1)
+
+
+def _aviso(chances: np.ndarray) -> list[str | None]:
+    return serving.avisos(np.asarray(chances, dtype=float)).tolist()
+
+
+class Dados:
+    """Tabelas de `gold/serving` organizadas em matrizes região × dia."""
+
+    def __init__(self, pasta: Path):
+        self.pasta = pasta
+        previsoes = pq.read_table(pasta / "previsoes.parquet")
+        self.divisoes = {}
+        for chave in DIVISOES:
+            t = previsoes.filter(pc.equal(previsoes["Divisao"], chave))
+            if not t.num_rows:
+                continue
+            nomes = list(dict.fromkeys(t["Regiao"].to_pylist()))
+            matriz = lambda c: _matriz(t, c, len(nomes))  # noqa: B023
+            self.divisoes[chave] = {
+                "regioes": nomes,
+                "previsto": matriz("Previsto"),
+                "observado": matriz("Observado"),
+                "normal": matriz("Normal"),
+                "chance": matriz("Chance").astype(float),
+            }
+            self.datas = [str(d) for d in matriz("Data")[0].astype("datetime64[D]")]
+        self.indice = {d: i for i, d in enumerate(self.datas)}
+        self.poligonos = pq.read_table(pasta / "regioes.parquet").to_pylist()
+        self.metricas = pq.read_table(pasta / "metricas.parquet").to_pylist()
+        clima = pq.read_table(pasta / "clima.parquet").to_pylist()
+        self.clima = {str(r["Data"]): r for r in clima}
+        self.historico = pq.read_table(pasta / "historico.parquet")
+        self._clima_das_regioes()
+
+    def _clima_das_regioes(self) -> None:
+        """Acrescenta a cada divisão as matrizes região × dia de rajada e chuva."""
+        t = pq.read_table(self.pasta / "clima_regioes.parquet")
+        for chave, v in self.divisoes.items():
+            parte = t.filter(pc.equal(t["Divisao"], chave))
+            nomes = list(dict.fromkeys(parte["Regiao"].to_pylist()))
+            datas = [str(x) for x in parte["Data"].to_pylist()[: parte.num_rows // len(nomes)]]
+            linhas = [nomes.index(n) for n in v["regioes"]]
+            colunas = [datas.index(x) for x in self.datas]
+            for coluna in ("Rajada", "Chuva"):
+                v[coluna.lower()] = _matriz(parte, coluna, len(nomes))[np.ix_(linhas, colunas)]
+
+    @cached_property
+    def cenario(self) -> cenario.Cenario:
+        return cenario.Cenario(self.pasta / "cenario")
+
+    def divisao(self, chave: str) -> dict:
+        if chave not in self.divisoes:
+            raise HTTPException(404, f"Divisão desconhecida: {chave}")
+        return self.divisoes[chave]
+
+    def dia(self, data: str) -> int:
+        if data not in self.indice:
+            raise HTTPException(404, f"Sem previsão para {data}")
+        return self.indice[data]
+
+    def regiao(self, divisao: str, nome: str) -> int:
+        nomes = self.divisao(divisao)["regioes"]
+        if nome not in nomes:
+            raise HTTPException(404, f"Região desconhecida: {nome}")
+        return nomes.index(nome)
+
+    def clima_do_dia(self, data: str) -> dict:
+        r = self.clima[data]
+        return {"rajada": _numero(r["Rajada"]), "chuva": _numero(r["Chuva"])}
+
+
+def criar_app(base: Path, site: Path | None = None) -> FastAPI:
+    """Aplicação que lê `base/gold/serving` e, se existir, entrega o site de `site`."""
+    d = Dados(base / "gold" / "serving")
+    app = FastAPI(title="Tempo & Alerta", version="2.0.0")
+
+    @app.get("/api/meta")
+    def meta():
+        return {
+            "divisoes": [
+                {"id": k, "nome": DIVISOES[k], "regioes": v["regioes"]}
+                for k, v in d.divisoes.items()
+            ],
+            "datas": d.datas,
+            "limites": {
+                "atencao": mapa_regioes.CHANCE_ATENCAO,
+                "alerta": mapa_regioes.CHANCE_ALERTA,
+                "fator_ruim": regioes.FATOR_RUIM,
+                "minimo_ruim": regioes.MINIMO_RUIM,
+            },
+        }
+
+    @app.get("/api/regioes/{divisao}")
+    def poligonos(divisao: str):
+        d.divisao(divisao)
+        return {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {"nome": p["Regiao"]},
+                    "geometry": json.loads(p["GeoJson"]),
+                }
+                for p in d.poligonos
+                if p["Divisao"] == divisao
+            ],
+        }
+
+    @app.get("/api/dias/{data}")
+    def dia(data: str, divisao: str = "zonas"):
+        v, i = d.divisao(divisao), d.dia(data)
+        avisos = _aviso(v["chance"][:, i])
+        semana_inicio = min(max(i - 3, 0), max(len(d.datas) - 7, 0))
+        semana = []
+        for j in range(semana_inicio, min(semana_inicio + 7, len(d.datas))):
+            do_dia = _aviso(v["chance"][:, j])
+            semana.append(
+                {
+                    "data": d.datas[j],
+                    "calculado": any(a is not None for a in do_dia),
+                    "alertas": do_dia.count("alerta"),
+                    "atencoes": do_dia.count("atencao"),
+                    **d.clima_do_dia(d.datas[j]),
+                }
+            )
+        return {
+            "data": data,
+            "clima": d.clima_do_dia(data),
+            "semana": semana,
+            "regioes": [
+                {
+                    "regiao": nome,
+                    "previsto": _numero(v["previsto"][k, i]),
+                    "observado": _numero(v["observado"][k, i], 0),
+                    "normal": _numero(v["normal"][k, i]),
+                    "chance": _numero(v["chance"][k, i], 3),
+                    "aviso": avisos[k],
+                    "rajada": _numero(v["rajada"][k, i]),
+                    "chuva": _numero(v["chuva"][k, i]),
+                }
+                for k, nome in enumerate(v["regioes"])
+            ],
+        }
+
+    @app.get("/api/series/{divisao}")
+    def serie(divisao: str, regiao: str, de: str | None = None, ate: str | None = None):
+        v, k = d.divisao(divisao), d.regiao(divisao, regiao)
+        i = d.dia(de) if de else 0
+        j = d.dia(ate) if ate else len(d.datas) - 1
+        faixa = slice(i, j + 1)
+        return {
+            "datas": d.datas[faixa],
+            "previsto": [_numero(x) for x in v["previsto"][k, faixa]],
+            "observado": [_numero(x, 0) for x in v["observado"][k, faixa]],
+            "normal": [_numero(x) for x in v["normal"][k, faixa]],
+            "chance": [_numero(x, 3) for x in v["chance"][k, faixa]],
+            "aviso": _aviso(v["chance"][k, faixa]),
+        }
+
+    @app.get("/api/destaques")
+    def destaques(quantos: int = Query(10, ge=1, le=50)):
+        """Dias com mais faltas em relação à média do ano anterior, na área inteira."""
+        v = d.divisao("area")
+        razao = np.nan_to_num(v["observado"][0] / v["normal"][0])
+        return [
+            {
+                "data": d.datas[i],
+                "observado": _numero(v["observado"][0, i], 0),
+                "previsto": _numero(v["previsto"][0, i]),
+                "normal": _numero(v["normal"][0, i]),
+                "chance": _numero(v["chance"][0, i], 3),
+                **d.clima_do_dia(d.datas[i]),
+            }
+            for i in np.argsort(-razao, kind="stable")[:quantos]
+        ]
+
+    @app.get("/api/metricas")
+    def metricas():
+        return [
+            {k: (_numero(x, 4) if isinstance(x, float) else x) for k, x in m.items()}
+            for m in d.metricas
+            if m["nivel"] in DIVISOES
+        ]
+
+    @app.get("/api/historico/{divisao}")
+    def historico(divisao: str, regiao: str):
+        d.regiao(divisao, regiao)
+        t = d.historico
+        t = t.filter(
+            pc.and_(pc.equal(t["Divisao"], divisao), pc.equal(t["Regiao"], regiao))
+        )
+        return t.drop_columns(["Divisao", "Regiao"]).to_pylist()
+
+    @app.get("/api/cenario/{data}")
+    def simular(
+        data: str,
+        divisao: str = "zonas",
+        rajada: float | None = Query(None, ge=5, le=150),
+        chuva: float | None = Query(None, ge=0, le=150),
+    ):
+        v, i = d.divisao(divisao), d.dia(data)
+        if not (d.pasta / "cenario" / "meta.json").is_file():
+            raise HTTPException(503, "Modelo do cenário ausente; rode `cenario-modelo`.")
+        if divisao not in d.cenario.niveis:
+            raise HTTPException(404, f"Sem cenário para a divisão {divisao}")
+        r = d.cenario.simular(data, divisao, rajada, chuva)
+        coef = r["coeficientes"]
+        normal = np.array([v["normal"][v["regioes"].index(n), i] for n in r["regioes"]])
+        lados = {}
+        for lado in ("original", "cenario"):
+            chance = (
+                np.full(len(normal), np.nan)
+                if coef is None
+                else regioes.chance_de_dia_ruim(np.array(coef), r[lado], normal)
+            )
+            lados[lado] = (r[lado], chance, _aviso(chance))
+        base = d.cenario.clima_do_dia(data)
+        return {
+            "data": data,
+            "clima": {k: _numero(x) for k, x in base.items()},
+            "usado": {
+                "rajada": _numero(base["rajada"] if rajada is None else rajada),
+                "chuva": _numero(base["chuva"] if chuva is None else chuva),
+            },
+            "regioes": [
+                {
+                    "regiao": nome,
+                    "normal": _numero(normal[k]),
+                    **{
+                        lado: {
+                            "previsto": _numero(previsto[k]),
+                            "chance": _numero(chance[k], 3),
+                            "aviso": aviso[k],
+                        }
+                        for lado, (previsto, chance, aviso) in lados.items()
+                    },
+                }
+                for k, nome in enumerate(r["regioes"])
+            ],
+        }
+
+    if site and (site / "index.html").is_file():
+        app.mount("/assets", StaticFiles(directory=site / "assets"), name="assets")
+
+        @app.get("/{caminho:path}", include_in_schema=False)
+        def pagina(caminho: str):
+            if caminho.startswith("api/"):
+                raise HTTPException(404)
+            return FileResponse(site / "index.html")
+
+    return app
