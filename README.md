@@ -2,7 +2,7 @@
 
 Previsão de risco de interrupções no fornecimento de energia elétrica na região metropolitana de São Paulo a partir de condições meteorológicas. O recorte do piloto é a área da distribuidora Eletropaulo (Enel SP), com 143 conjuntos de unidades consumidoras em 24 municípios.
 
-A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está em [`legacy/`](legacy/) e na tag `v1.0-legacy`.
+A primeira versão (Azure Blob Storage, Flask, Streamlit e PowerBI) está em [`legacy/`](legacy/) e na tag `v1.0-legacy`. A [evolução do projeto](docs/evolucao.md) compara as duas versões.
 
 ## Dados
 
@@ -124,7 +124,7 @@ Com o clima previsto de 1 a 3 dias antes, em 2026. Com mais antecedência, o mod
 
 | Divisão | 1 dia | 2 dias | 3 dias |
 |---|---|---|---|
-| Zonas | 42% | 39% | 38% |
+| Zonas e sub-regiões | 42% | 39% | 38% |
 | Sub-regiões | 43% | 32% | 31% |
 | Municípios | 37% | 35% | 34% |
 | Distritos | 38% | 37% | 36% |
