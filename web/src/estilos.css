@@ -175,3 +175,33 @@ th:first-child, td:first-child, .de-texto th, .de-texto td { text-align: left; }
   main { padding: 16px 14px 32px; }
   .colunas { grid-template-columns: minmax(0, 1fr); }
 }
+
+.secoes { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; border-bottom: 1px solid var(--linha); margin-bottom: 16px; }
+.manchete-painel { border-left: 4px solid var(--alerta-1); background: var(--quadro); border-radius: 0 6px 6px 0; padding: 14px 18px; margin-bottom: 12px; }
+.manchete-painel h2 { font-size: 20px; line-height: 1.35; max-width: 860px; }
+.manchete-painel p { margin: 6px 0 0; color: var(--tinta-2); }
+.explica { margin: 0 0 10px; }
+.acima { margin: -4px 0 0; }
+.topo-quadro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.ranking, .empilhadas { list-style: none; margin: 10px 0 0; padding: 0; }
+.ranking { max-height: 62vh; overflow: auto; }
+.ranking button { display: grid; grid-template-columns: minmax(90px, 170px) minmax(0, 1fr) 60px; align-items: center; gap: 10px; width: 100%; border: 0; text-align: left; padding: 5px 4px; }
+.ranking button:hover { background: var(--papel); }
+.ranking div { height: 10px; }
+.ranking i { display: block; height: 100%; background: var(--previsto); border-radius: 0 4px 4px 0; }
+.ranking b { text-align: right; font-variant-numeric: tabular-nums; }
+.empilhadas li { display: grid; grid-template-columns: minmax(90px, 200px) minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 4px; }
+.empilhadas button { border: 0; padding: 2px 4px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empilhadas div { display: flex; gap: 2px; height: 20px; }
+.empilhadas i { display: flex; align-items: center; justify-content: center; overflow: hidden; font-style: normal; font-size: 11px; font-weight: 600; color: #fff; }
+.empilhadas .escuro { color: var(--tinta); }
+.ver-mais { margin-top: 10px; }
+.secoes .abas { flex-wrap: wrap; }
+main > .colunas { margin-bottom: 16px; }
+.abas button { white-space: nowrap; }
+.empilhadas i { container-type: inline-size; }
+@container (max-width: 30px) { .empilhadas i span { display: none; } }
+@media (max-width: 900px) {
+  .abas { flex-wrap: wrap; }
+  .empilhadas li { grid-template-columns: 110px minmax(0, 1fr); }
+}

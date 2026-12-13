@@ -47,9 +47,13 @@ def cliente(tmp_path):
     )
     grava(
         "historico",
-        {"Divisao": ["zonas"], "Regiao": ["ABC"], "Ano": [2025], "Mes": [1],
-         "GrupoCausa": ["VENTO"], "Ocorrencias": [3.0], "Registros": [4.0], "DuracaoMin": [600.0]},
+        {"Divisao": ["zonas"] * 2, "Regiao": ["ABC"] * 2, "Ano": [2025] * 2, "Mes": [1] * 2,
+         "GrupoCausa": ["VENTO", "PROGRAMADA"], "Ocorrencias": [3.0, 1.0],
+         "Registros": [4.0, 1.0], "DuracaoMin": [600.0, 60.0],
+         "ConsumidoresAfetados": [50.0, 5.0], "ConsumidoresHora": [200.0, 5.0],
+         "Longas": [1.0, 0.0]},
     )
+    grava("consumidores", {"Divisao": ["zonas"], "Regiao": ["ABC"], "Consumidores": [100.0]})
     return TestClient(api.criar_app(tmp_path))
 
 
@@ -80,6 +84,12 @@ def test_alertas_contam_so_os_dias_com_chance(cliente):
 def test_historico_da_regiao(cliente):
     corpo = cliente.get("/api/historico/zonas", params={"regiao": "ABC"}).json()
     assert corpo[0]["GrupoCausa"] == "VENTO"
+
+
+def test_panorama_soma_o_ano_sem_as_programadas(cliente):
+    [abc] = cliente.get("/api/panorama/zonas", params={"ano": 2025}).json()
+    assert (abc["consumidores"], abc["ConsumidoresHora"], abc["Longas"]) == (100.0, 200.0, 1.0)
+    assert list(abc["causas"]) == ["VENTO"]
 
 
 @pytest.mark.parametrize(

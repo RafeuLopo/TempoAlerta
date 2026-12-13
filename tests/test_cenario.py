@@ -32,8 +32,9 @@ def test_so_entradas_de_vento_e_chuva_mudam():
 
 
 def test_historico_reparte_o_conjunto_entre_regioes():
-    linhas = [("1", 2025, 1, "VENTO", 10, 20, 100), ("9", 2025, 1, "VENTO", 5, 5, 5)]
+    linhas = [("1", 2025, 1, "VENTO", 10, 20, 100, 40, 8, 4), ("9", 2025, 1, "VENTO", 5, 5, 5, 5, 5, 0)]
     saida = serving.historico_por_regiao(linhas, ["1"], ["A", "B"], np.array([[0.75], [0.25]]))
+    assert [s["ConsumidoresHora"] for s in saida] == [6.0, 2.0]
     assert [(s["Regiao"], s["Ocorrencias"], s["DuracaoMin"]) for s in saida] == [
         ("A", 7.5, 75.0),
         ("B", 2.5, 25.0),

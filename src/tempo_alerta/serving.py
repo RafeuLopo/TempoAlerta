@@ -9,8 +9,11 @@ Junta as saídas de `avaliar-regioes` de todas as divisões em `gold/serving`:
 - `clima.parquet`: rajada máxima e chuva de cada dia, na média dos conjuntos (ECMWF);
 - `clima_regioes.parquet`: o mesmo por divisão e região, com os conjuntos ponderados pelos
   endereços que têm na região;
-- `historico.parquet`: ocorrências, registros e duração das interrupções por divisão, região,
-  mês e grupo de causa, a partir de `ANO_INICIAL_HISTORICO`.
+- `historico.parquet`: ocorrências, registros, duração, consumidores afetados, consumidores-hora
+  e registros com mais de `MINUTOS_FALTA_LONGA` por divisão, região, mês e grupo de causa, a
+  partir de `ANO_INICIAL_HISTORICO`;
+- `consumidores.parquet`: consumidores ativos de cada região, pela parcela de endereços de cada
+  conjunto, no último ano com registros do conjunto.
 
 As datas são as dos anos avaliados em `avaliar-regioes`, com as faltas conhecidas até dois dias
 antes de cada uma. A previsão dos próximos dias é gravada à parte, por `previsao`.
@@ -33,6 +36,10 @@ from tempo_alerta import regioes
 # Os conjuntos de anos anteriores usam códigos que não existem no geodatabase atual.
 ANO_INICIAL_HISTORICO = 2020
 DIVISOES_COM_HISTORICO = regioes.NIVEIS_SOMADOS
+MINUTOS_FALTA_LONGA = 24 * 60
+# Somas de cada linha do histórico, na ordem das colunas da consulta.
+CAMPOS_HISTORICO = ("Ocorrencias", "Registros", "DuracaoMin", "ConsumidoresAfetados",
+                    "ConsumidoresHora", "Longas")
 
 
 def avisos(chance: np.ndarray) -> np.ndarray:
@@ -132,35 +139,28 @@ def historico_por_regiao(
 ) -> list[dict]:
     """Reparte as somas por conjunto entre as regiões.
 
-    `linhas` traz (conjunto, ano, mês, causa, ocorrências, registros, minutos) e `contagem` é a
-    matriz região × conjunto com a parcela de cada conjunto que cai na região.
+    `linhas` traz (conjunto, ano, mês, causa e um valor para cada um de `CAMPOS_HISTORICO`) e
+    `contagem` é a matriz região × conjunto com a parcela de cada conjunto que cai na região.
     """
     indice = {c: i for i, c in enumerate(codigos)}
     somas: dict[tuple, np.ndarray] = {}
     for conjunto, ano, mes, causa, *valores in linhas:
         if conjunto in indice:
-            vetor = somas.setdefault((ano, mes, causa), np.zeros((len(codigos), 3)))
+            vetor = somas.setdefault((ano, mes, causa), np.zeros((len(codigos), len(CAMPOS_HISTORICO))))
             vetor[indice[conjunto]] += valores
     saida = []
     for (ano, mes, causa), vetor in sorted(somas.items()):
-        for nome, (ocorrencias, registros, minutos) in zip(nomes, contagem @ vetor):
-            if registros > 0:
+        for nome, somado in zip(nomes, contagem @ vetor):
+            valores = dict(zip(CAMPOS_HISTORICO, map(float, somado)))
+            if valores["Registros"] > 0:
                 saida.append(
-                    {
-                        "Regiao": nome,
-                        "Ano": ano,
-                        "Mes": mes,
-                        "GrupoCausa": causa,
-                        "Ocorrencias": float(ocorrencias),
-                        "Registros": float(registros),
-                        "DuracaoMin": float(minutos),
-                    }
+                    {"Regiao": nome, "Ano": ano, "Mes": mes, "GrupoCausa": causa, **valores}
                 )
     return saida
 
 
 def gerar_historico(dados: Path) -> int:
-    """Grava `historico.parquet` a partir de `gold/analytics` e devolve o número de linhas."""
+    """Grava `historico.parquet` e `consumidores.parquet` e devolve as linhas do histórico."""
     import duckdb
 
     analytics, serving = dados / "gold" / "analytics", dados / "gold" / "serving"
@@ -168,22 +168,36 @@ def gerar_historico(dados: Path) -> int:
     causa = (analytics / "dim_causa" / "part-0.parquet").as_posix()
     linhas = duckdb.execute(
         "SELECT f.CodConjunto, year(f.HoraInicio), month(f.HoraInicio), c.GrupoCausa, "
-        "count(DISTINCT f.IdOcorrencia), count(*), sum(f.DuracaoMin) "
+        "count(DISTINCT f.IdOcorrencia), count(*), sum(f.DuracaoMin), "
+        "sum(f.ConsumidoresAfetados), sum(f.ConsumidoresHora), "
+        f"count(*) FILTER (f.DuracaoMin > {MINUTOS_FALTA_LONGA}) "
         "FROM read_parquet(?) f JOIN read_parquet(?) c USING (IdCausa) "
         "WHERE year(f.HoraInicio) >= ? GROUP BY ALL",
         [fato, causa, ANO_INICIAL_HISTORICO],
     ).fetchall()
     _, codigos, _, _ = regioes.carregar_base(dados / "gold" / "ml")
+    conjuntos = (analytics / "dim_conjunto" / "part-0.parquet").as_posix()
+    ativos = dict(
+        duckdb.execute(
+            "SELECT CodConjunto, ConsumidoresAtivos FROM read_parquet(?)", [conjuntos]
+        ).fetchall()
+    )
+    por_conjunto = np.array([ativos.get(c) or 0 for c in codigos], dtype=float)
     enderecos = regioes.ler_enderecos(dados / "silver", dados / "raw")
     poligonos = pq.read_table(serving / "regioes.parquet", columns=["Divisao", "Regiao"])
-    saida = []
+    saida, consumidores = [], []
     for nivel in DIVISOES_COM_HISTORICO:
         nomes, contagem, _ = regioes.pesos(enderecos, nivel, codigos, fracao_minima=0)
         servidas = {r["Regiao"] for r in poligonos.to_pylist() if r["Divisao"] == nivel}
         quais = [i for i, nome in enumerate(nomes) if nome in servidas]
+        consumidores += [
+            {"Divisao": nivel, "Regiao": nomes[i], "Consumidores": float(contagem[i] @ por_conjunto)}
+            for i in quais
+        ]
         for linha in historico_por_regiao(
             linhas, codigos, [nomes[i] for i in quais], contagem[quais]
         ):
             saida.append({"Divisao": nivel, **linha})
     pq.write_table(pa.Table.from_pylist(saida), serving / "historico.parquet", compression="zstd")
+    pq.write_table(pa.Table.from_pylist(consumidores), serving / "consumidores.parquet")
     return len(saida)

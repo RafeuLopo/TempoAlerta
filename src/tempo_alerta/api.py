@@ -67,6 +67,8 @@ class Dados:
         clima = pq.read_table(pasta / "clima.parquet").to_pylist()
         self.clima = {str(r["Data"]): r for r in clima}
         self.historico = pq.read_table(pasta / "historico.parquet")
+        consumidores = pasta / "consumidores.parquet"
+        self.consumidores = pq.read_table(consumidores).to_pylist() if consumidores.is_file() else []
         self._clima_das_regioes()
 
     def _clima_das_regioes(self) -> None:
@@ -270,6 +272,43 @@ def criar_app(base: Path, site: Path | None = None) -> FastAPI:
             pc.and_(pc.equal(t["Divisao"], divisao), pc.equal(t["Regiao"], regiao))
         )
         return t.drop_columns(["Divisao", "Regiao"]).to_pylist()
+
+    @app.get("/api/panorama/{divisao}")
+    def panorama(divisao: str, ano: int):
+        """Somas do ano em cada região da divisão, sem as interrupções programadas."""
+        d.divisao(divisao)
+        ativos = {c["Regiao"]: c["Consumidores"] for c in d.consumidores if c["Divisao"] == divisao}
+        if not ativos:
+            raise HTTPException(503, "Consumidores por região ausentes; rode `gold-serving`.")
+        t = d.historico
+        t = t.filter(
+            pc.and_(
+                pc.and_(pc.equal(t["Divisao"], divisao), pc.equal(t["Ano"], ano)),
+                pc.not_equal(t["GrupoCausa"], "PROGRAMADA"),
+            )
+        )
+        somas = {nome: dict.fromkeys(serving.CAMPOS_HISTORICO, 0.0) for nome in ativos}
+        causas: dict[str, dict] = {nome: {} for nome in ativos}
+        for linha in t.to_pylist():
+            nome = linha["Regiao"]
+            for campo in serving.CAMPOS_HISTORICO:
+                somas[nome][campo] += linha[campo]
+            causa = causas[nome].setdefault(linha["GrupoCausa"], [0.0, 0.0])
+            causa[0] += linha["Ocorrencias"]
+            causa[1] += linha["ConsumidoresHora"]
+        return [
+            {
+                "regiao": nome,
+                "consumidores": _numero(ativos[nome], 0),
+                **{campo: _numero(x) for campo, x in somas[nome].items()},
+                "causas": {
+                    c: {"ocorrencias": _numero(o), "consumidores_hora": _numero(h)}
+                    for c, (o, h) in causas[nome].items()
+                },
+            }
+            for nome in ativos
+            if somas[nome]["Registros"] > 0
+        ]
 
     @app.get("/api/cenario/{data}")
     def simular(
