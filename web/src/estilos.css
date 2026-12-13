@@ -205,3 +205,11 @@ main > .colunas { margin-bottom: 16px; }
   .abas { flex-wrap: wrap; }
   .empilhadas li { grid-template-columns: 110px minmax(0, 1fr); }
 }
+.aberta { border-left: 4px solid var(--neutro); margin-bottom: 16px; }
+.aberta.atencao { border-left-color: var(--atencao); }
+.aberta.alerta { border-left-color: var(--alerta-2); }
+.aberta h2 { font-size: 18px; }
+.aberta p { margin: 4px 0 0; }
+.trilha { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.aberta .trilha { margin: 0 0 8px; }
+.pagina-mapa .lista { max-height: 620px; }

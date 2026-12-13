@@ -5,7 +5,33 @@ const ESCALA_LONGITUDE = Math.cos((23.6 * Math.PI) / 180);
 
 const aneisDe = (g) => (g.type === "Polygon" ? g.coordinates : g.coordinates.flat());
 
-/** Centro de área do maior anel, onde o rótulo da região é escrito. */
+/** Trechos da reta horizontal em `y` que ficam dentro dos anéis. */
+function trechos(aneis, y) {
+  const xs = [];
+  for (const anel of aneis) {
+    for (let i = 0; i < anel.length - 1; i++) {
+      const [x0, y0] = anel[i];
+      const [x1, y1] = anel[i + 1];
+      if (y0 > y !== y1 > y) xs.push(x0 + ((y - y0) / (y1 - y0)) * (x1 - x0));
+    }
+  }
+  xs.sort((a, b) => a - b);
+  return Array.from({ length: xs.length >> 1 }, (_, i) => [xs[2 * i], xs[2 * i + 1]]);
+}
+
+/**
+ * Ponto do rótulo: o centro de área do maior anel ou, se ele cair fora da região (formas
+ * côncavas), o meio do trecho mais largo na mesma altura.
+ */
+function pontoDoRotulo(aneis) {
+  const c = centro(aneis);
+  const dentro = trechos(aneis, c.y);
+  if (!dentro.length || dentro.some(([a, b]) => c.x >= a && c.x <= b)) return c;
+  const [a, b] = dentro.reduce((m, t) => (t[1] - t[0] > m[1] - m[0] ? t : m));
+  return { x: (a + b) / 2, y: c.y };
+}
+
+/** Centro de área do maior anel. */
 function centro(aneis) {
   let melhor = { area: 0, x: 0, y: 0 };
   for (const anel of aneis) {
@@ -37,7 +63,7 @@ function projetar(geojson) {
     regioes: geojson.features.map((f) => {
       const aneis = aneisDe(f.geometry).map((a) => a.map(ponto));
       const d = aneis.map((a) => `M${a.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join("L")}Z`).join("");
-      return { nome: f.properties.nome, d, centro: centro(aneis) };
+      return { nome: f.properties.nome, d, centro: pontoDoRotulo(aneis) };
     }),
   };
 }
@@ -66,7 +92,7 @@ export default function MapaRegioes({ geojson, corDe, dicaDe, rotuloDe, selecion
         {rotulos &&
           regioes.map((r) => (
             <text key={r.nome} x={r.centro.x} y={r.centro.y} className="rotulo">
-              <tspan x={r.centro.x}>{r.nome.replace("Grande SP", "GSP")}</tspan>
+              <tspan x={r.centro.x}>{r.nome.split(" / ").at(-1).replace("Grande SP", "GSP")}</tspan>
               <tspan x={r.centro.x} dy="1.2em" className="valor">
                 {rotuloDe(r.nome)}
               </tspan>

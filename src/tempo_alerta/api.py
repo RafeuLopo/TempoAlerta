@@ -36,6 +36,21 @@ def _matriz(tabela, coluna: str, regioes_na_tabela: int) -> np.ndarray:
     return tabela[coluna].to_numpy(zero_copy_only=False).reshape(regioes_na_tabela, -1)
 
 
+def superiores(distritos: list[str], municipios: list[str]) -> dict[str, dict[str, str]]:
+    """Zona ou sub-região que contém cada distrito ("município / distrito") e cada município.
+
+    O município de São Paulo não entra: ele se divide entre as zonas.
+    """
+    pais: dict[str, dict[str, str]] = {"distritos": {}, "municipios": {}}
+    for nome in distritos:
+        municipio, distrito = nome.split(" / ", 1)
+        pais["distritos"][nome] = regioes.nome_da_regiao("zonas", municipio, distrito, "")
+    for municipio in municipios:
+        if municipio != regioes.CAPITAL:
+            pais["municipios"][municipio] = regioes.nome_da_regiao("zonas", municipio, None, "")
+    return pais
+
+
 def _aviso(chances: np.ndarray) -> list[str | None]:
     return serving.avisos(np.asarray(chances, dtype=float)).tolist()
 
@@ -121,6 +136,9 @@ def criar_app(base: Path, site: Path | None = None) -> FastAPI:
                 for k, v in d.divisoes.items()
             ],
             "datas": d.datas,
+            "superiores": superiores(
+                *(d.divisoes.get(n, {}).get("regioes", []) for n in ("distritos", "municipios"))
+            ),
             "limites": {
                 "atencao": regioes.CHANCE_ATENCAO,
                 "alerta": regioes.CHANCE_ALERTA,

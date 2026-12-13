@@ -18,6 +18,9 @@ export const dataLonga = (d) =>
 
 export const vezes = (previsto, normal) => (normal ? previsto / normal : null);
 
+/** Escala de um só tom para grandezas, do menor para o maior valor. */
+export const TONS = ["#dbe7fb", "#aac6f2", "#729fe6", "#3f77cf", "#1c4f9c"];
+
 export const AVISOS = {
   alerta: { rotulo: "Alerta", simbolo: "▲" },
   atencao: { rotulo: "Atenção", simbolo: "●" },

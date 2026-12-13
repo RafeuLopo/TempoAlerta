@@ -116,3 +116,10 @@ def test_previsao_e_lida_do_arquivo_a_cada_pedido(cliente, tmp_path):
     assert resposta["faltas_ate"] == "2025-09-30"
     assert resposta["dias"] == corpo["divisoes"]["zonas"]
     assert cliente.get("/api/previsao?divisao=area").status_code == 404
+
+
+def test_superiores_ligam_distritos_e_municipios_as_zonas():
+    pais = api.superiores(["São Paulo / Sé", "Santo André / Santo André"],
+                          ["São Paulo", "Santo André"])
+    assert pais["distritos"] == {"São Paulo / Sé": "Centro", "Santo André / Santo André": "ABC"}
+    assert pais["municipios"] == {"Santo André": "ABC"}

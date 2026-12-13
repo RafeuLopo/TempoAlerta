@@ -2,11 +2,10 @@ import { useState } from "react";
 import { useApi } from "../../api.js";
 import { Abas, Indicadores } from "../../componentes/Comuns.jsx";
 import MapaRegioes from "../../componentes/MapaRegioes.jsx";
-import { numero } from "../../formato.js";
+import { numero, TONS } from "../../formato.js";
 import { composicao, GRUPOS } from "./causas.js";
 import { METRICAS, somar } from "./metricas.js";
 
-const TONS = ["#dbe7fb", "#aac6f2", "#729fe6", "#3f77cf", "#1c4f9c"];
 const LIMITE_DE_LINHAS = 15;
 const porcentagem = (v) => `${numero(100 * v, v < 0.01 ? 1 : 0)}%`;
 
