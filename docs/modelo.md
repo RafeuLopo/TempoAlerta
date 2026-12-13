@@ -2,13 +2,13 @@
 
 ## Pergunta respondida
 
-Que regiões terão um dia com muito mais faltas de energia que o habitual. A resposta serve para planejar equipes de atendimento e avisar consumidores.
+Que regiões terão um dia com muito mais faltas de energia que o habitual. A resposta serve a concessionárias e empresas de manutenção no planejamento de equipes, a órgãos públicos e seguradoras na preparação para esses dias e a consumidores como aviso.
 
 Um dia é **ruim** quando a região tem ao menos 1,5 vez a sua média diária do ano anterior e ao menos 5 faltas. Como o limite é relativo ao ano anterior, ele acompanha o crescimento dos registros: a média diária da área passou de 581 faltas em 2020 para 1.353 em 2026 (janeiro a setembro).
 
 ## Como o modelo funciona
 
-- LightGBM com objetivo Poisson prevê o número de faltas por dia em cada distrito (ou município, fora dos distritos), como desvio em relação à média dos 365 dias anteriores. As zonas, sub-regiões e municípios são somas dessas previsões.
+- LightGBM com objetivo Poisson prevê o número de faltas por dia em cada distrito (ou município, fora dos distritos), como desvio em relação à média dos 365 dias anteriores. As zonas, sub-regiões, municípios e o total da área são somas dessas previsões.
 - As entradas são o clima previsto para o dia (ECMWF e GFS) e para a véspera, a chuva acumulada em 7 e 30 dias, o calendário e as faltas conhecidas até a antevéspera.
 - A chance de dia ruim vem de uma regressão logística ajustada nas previsões do ano anterior.
 

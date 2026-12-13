@@ -17,6 +17,7 @@ dependencies = [
 consulta = ["duckdb>=1.0"]
 ml = ["lightgbm>=4.3"]
 servico = ["fastapi>=0.110", "uvicorn>=0.29"]
+apresentacao = ["playwright>=1.45"]
 dev = ["duckdb>=1.0", "lightgbm>=4.3", "pandas>=2.0", "pytest>=8", "httpx>=0.27", "fastapi>=0.110", "ruff>=0.4", "matplotlib>=3.8", "jupyter>=1.0"]
 
 [build-system]
